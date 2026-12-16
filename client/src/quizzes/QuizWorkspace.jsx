@@ -16,6 +16,7 @@ import {
   quizzesApi,
   assessmentApi,
   feedbackApi,
+  materialsApi,
 } from "../services/platformService";
 
 export default function QuizWorkspace({
@@ -43,14 +44,21 @@ export default function QuizWorkspace({
   const [quizStartTs, setQuizStartTs] = useState(null);
   const [attemptResult, setAttemptResult] = useState(null);
   const [pastAttempts, setPastAttempts] = useState([]);
+  const [submittingQuiz, setSubmittingQuiz] = useState(false);
 
-  // Teacher bank & feedback state
+  // Teacher bank, materials & feedback state
   const [bankQuestions, setBankQuestions] = useState([]);
+  const [courseMaterials, setCourseMaterials] = useState([]);
+  const [selectedMaterialId, setSelectedMaterialId] = useState("");
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [genCount, setGenCount] = useState(3);
   const [genDifficulty, setGenDifficulty] = useState("medium");
+  const [generating, setGenerating] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editPrompt, setEditPrompt] = useState("");
+  const [editOptions, setEditOptions] = useState(["", "", "", ""]);
+  const [editCorrectIndex, setEditCorrectIndex] = useState(0);
+  const [editExplanation, setEditExplanation] = useState("");
 
   useEffect(() => {
     if (initialTopicId) {
@@ -80,12 +88,18 @@ export default function QuizWorkspace({
 
   async function loadTeacherData() {
     try {
-      const [qRes, fRes] = await Promise.all([
+      const [qRes, fRes, mRes] = await Promise.all([
         quizzesApi.listQuestions(course.id),
         feedbackApi.list(course.id),
+        materialsApi.list(course.id),
       ]);
       setBankQuestions(qRes.questions || []);
       setFeedbackItems(fRes.feedback || []);
+      setCourseMaterials(
+        (mRes.materials || []).filter(
+          (m) => m.active === true && m.approved !== false && m.status === "INDEXED"
+        )
+      );
     } catch (err) {
       setError(err.message);
     }
@@ -118,6 +132,8 @@ export default function QuizWorkspace({
 
   async function handleSubmitQuiz(e) {
     e.preventDefault();
+    if (submittingQuiz) return;
+    setSubmittingQuiz(true);
     setError("");
     const formatted = quizQuestions.map((q) => ({
       questionId: q.id,
@@ -139,6 +155,8 @@ export default function QuizWorkspace({
       if (onQuizCompleted) onQuizCompleted();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmittingQuiz(false);
     }
   }
 
@@ -161,19 +179,23 @@ export default function QuizWorkspace({
 
   async function handleGenerateMcqs(e) {
     e.preventDefault();
+    if (generating) return;
+    setGenerating(true);
     setError("");
     setNotice("");
     try {
       const res = await quizzesApi.generate(course.id, {
         topicId: selectedTopicId,
+        materialId: selectedMaterialId || null,
         count: Number(genCount),
         difficulty: genDifficulty,
-        autoApprove: false,
       });
       setNotice(`Generated ${res.questions.length} MCQs into the teacher review queue.`);
       await loadTeacherData();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setGenerating(false);
     }
   }
 
@@ -310,8 +332,8 @@ export default function QuizWorkspace({
             </div>
 
             <div style={{ marginTop: 16 }}>
-              <button type="submit" className="btn btn-accent">
-                Submit & Auto-Grade Quiz
+              <button type="submit" className="btn btn-accent" disabled={submittingQuiz}>
+                {submittingQuiz ? "Submitting..." : "Submit & Auto-Grade Quiz"}
               </button>
             </div>
           </form>
@@ -423,7 +445,11 @@ export default function QuizWorkspace({
             <select
               className="select"
               value={selectedTopicId}
-              onChange={(e) => setSelectedTopicId(e.target.value)}
+              onChange={(e) => {
+                setSelectedTopicId(e.target.value);
+                setSelectedMaterialId("");
+              }}
+              disabled={generating}
             >
               {topics.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -433,30 +459,50 @@ export default function QuizWorkspace({
             </select>
           </div>
           <div>
-            <label className="label">Difficulty</label>
+            <label className="label">Approved Material</label>
             <select
               className="select"
-              value={genDifficulty}
-              onChange={(e) => setGenDifficulty(e.target.value)}
+              value={selectedMaterialId}
+              onChange={(e) => setSelectedMaterialId(e.target.value)}
+              disabled={generating}
             >
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
+              <option value="">All Approved Topic Materials</option>
+              {courseMaterials
+                .filter((m) => !selectedTopicId || m.topicId === selectedTopicId)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.fileName} (v{m.version})
+                  </option>
+                ))}
             </select>
           </div>
           <div>
-            <label className="label">Count</label>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              className="input"
-              value={genCount}
-              onChange={(e) => setGenCount(e.target.value)}
-            />
+            <label className="label">Difficulty & Count</label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <select
+                className="select"
+                value={genDifficulty}
+                onChange={(e) => setGenDifficulty(e.target.value)}
+                disabled={generating}
+              >
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                className="input"
+                style={{ width: 72 }}
+                value={genCount}
+                onChange={(e) => setGenCount(e.target.value)}
+                disabled={generating}
+              />
+            </div>
           </div>
-          <button type="submit" className="btn btn-primary">
-            Generate MCQs
+          <button type="submit" className="btn btn-primary" disabled={generating}>
+            <Sparkles size={15} /> {generating ? "Generating..." : "Generate MCQs"}
           </button>
         </div>
       </form>
@@ -503,6 +549,9 @@ export default function QuizWorkspace({
                     onClick={() => {
                       setEditingId(q.id);
                       setEditPrompt(q.prompt);
+                      setEditOptions(Array.isArray(q.options) && q.options.length === 4 ? [...q.options] : ["", "", "", ""]);
+                      setEditCorrectIndex(Number.isInteger(q.correctIndex) ? q.correctIndex : 0);
+                      setEditExplanation(q.explanation || "");
                     }}
                   >
                     <Edit3 size={13} /> Edit
@@ -520,21 +569,65 @@ export default function QuizWorkspace({
               </div>
 
               {editingId === q.id ? (
-                <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+                <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
                   <input
                     className="input"
                     value={editPrompt}
                     onChange={(e) => setEditPrompt(e.target.value)}
+                    placeholder="Question prompt"
                   />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() =>
-                      handleReviewQuestion(q.id, "EDIT_AND_APPROVE", { prompt: editPrompt })
-                    }
-                  >
-                    Save & Approve
-                  </button>
+                  <div className="grid-2">
+                    {editOptions.map((opt, optIdx) => (
+                      <div key={optIdx} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input
+                          type="radio"
+                          name={`edit-correct-${q.id}`}
+                          checked={editCorrectIndex === optIdx}
+                          onChange={() => setEditCorrectIndex(optIdx)}
+                          title="Mark as correct option"
+                        />
+                        <input
+                          className="input"
+                          value={opt}
+                          onChange={(e) => {
+                            const next = [...editOptions];
+                            next[optIdx] = e.target.value;
+                            setEditOptions(next);
+                          }}
+                          placeholder={`Option ${optIdx + 1}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <input
+                    className="input"
+                    value={editExplanation}
+                    onChange={(e) => setEditExplanation(e.target.value)}
+                    placeholder="Explanation"
+                  />
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        handleReviewQuestion(q.id, "EDIT_AND_APPROVE", {
+                          prompt: editPrompt,
+                          options: editOptions,
+                          correctIndex: editCorrectIndex,
+                          explanation: editExplanation,
+                        })
+                      }
+                    >
+                      Save & Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => setEditingId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div style={{ fontWeight: 600, marginTop: 8, fontSize: "0.92rem" }}>{q.prompt}</div>

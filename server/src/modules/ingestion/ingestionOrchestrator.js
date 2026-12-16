@@ -7,7 +7,7 @@ const { ingestAndIndexMaterial } = require("./ingestionService");
 
 const DEFAULT_WORKER_BACKOFF_MS = [1000, 5000, 15000];
 const NON_RETRYABLE_REASON_RE =
-  /Missing required|Unsupported file type|empty|no extractable text|Invalid .*signature|Executable binaries|MIME type/i;
+  /Missing required|Unsupported file type|empty|no extractable text|Invalid .*signature|Executable binaries|MIME type|OCR engine unavailable/i;
 
 function updateMaterialVersionStatus(material, status) {
   if (!Array.isArray(material.versions)) return [];

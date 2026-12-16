@@ -11,8 +11,40 @@ const { determineAdaptiveDifficulty } = require("../analytics/analyticsService")
 
 const ALLOWED_DIFFICULTIES = new Set(["easy", "medium", "hard"]);
 
+function validateGeneratedMcq(item, validChunkLookup, expectedDifficulty) {
+  if (!item || typeof item !== "object") return null;
+  const prompt = typeof item.prompt === "string" ? item.prompt.trim() : "";
+  const explanation = typeof item.explanation === "string" ? item.explanation.trim() : "";
+  const options = Array.isArray(item.options)
+    ? item.options.map((o) => String(o ?? "").trim()).filter(Boolean)
+    : [];
+  const uniqueOpts = new Set(options.map((o) => o.toLowerCase()));
+  const correctIndex = Number(item.correctIndex);
+
+  if (!prompt || !explanation) return null;
+  if (options.length !== 4 || uniqueOpts.size !== 4) return null;
+  if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex > 3) return null;
+
+  const sourceFile = typeof item.sourceFile === "string" ? item.sourceFile.trim() : "";
+  const sourcePage = Number(item.sourcePage);
+  const matchedChunk = validChunkLookup.get(`${sourceFile}::${sourcePage}`);
+  if (!matchedChunk) return null;
+
+  return {
+    prompt,
+    options,
+    correctIndex,
+    explanation,
+    difficulty: expectedDifficulty,
+    sourceFile: matchedChunk.fileName,
+    sourcePage: matchedChunk.pageNumber,
+    materialId: matchedChunk.materialId || null,
+    materialVersion: matchedChunk.version || null,
+  };
+}
+
 async function generateMcqsForTopic(
-  { courseId, topicId, count = 3, difficulty = "medium", autoApprove = false },
+  { courseId, topicId, materialId = null, count = 3, difficulty = "medium" },
   user,
   adapters
 ) {
@@ -28,10 +60,33 @@ async function generateMcqsForTopic(
   }
   const numQuestions = Math.min(Math.max(Number(count) || 3, 1), 10);
 
+  let selectedMaterial = null;
+  if (materialId) {
+    selectedMaterial = await adapters.repos.materials.findById(materialId, courseId);
+    if (
+      !selectedMaterial ||
+      selectedMaterial.active !== true ||
+      selectedMaterial.approved === false ||
+      selectedMaterial.deletedAt ||
+      selectedMaterial.status !== "INDEXED"
+    ) {
+      throw new ValidationError(
+        "Selected learning material must exist in this course, be active/approved, and be INDEXED"
+      );
+    }
+    if (selectedMaterial.topicId !== topicId) {
+      throw new ValidationError("Selected learning material does not match the chosen topic");
+    }
+  }
+
   const allActiveChunks = await adapters.repos.chunks.listByCourse(courseId, {
     activeOnly: true,
   });
-  const courseChunks = allActiveChunks.filter((c) => c.topicId === topicId);
+  const courseChunks = allActiveChunks.filter(
+    (c) =>
+      c.topicId === topicId &&
+      (!selectedMaterial || c.materialId === selectedMaterial.id)
+  );
 
   if (courseChunks.length === 0) {
     throw new ValidationError(
@@ -52,19 +107,41 @@ async function generateMcqsForTopic(
     excludePrompts: existingPrompts,
   });
 
+  if (!Array.isArray(generated) || generated.length === 0) {
+    throw new ValidationError(
+      "No valid grounded MCQs could be generated from the selected course material"
+    );
+  }
+
   const chunkMetaByFile = new Map(
     courseChunks.map((c) => [`${c.fileName}::${c.pageNumber}`, c])
   );
+  const existingPromptSet = new Set(existingPrompts.map((p) => p.trim().toLowerCase()));
+  const batchPromptSet = new Set();
+  const validatedItems = [];
+
+  for (const rawItem of generated) {
+    const clean = validateGeneratedMcq(rawItem, chunkMetaByFile, difficulty);
+    if (!clean) continue;
+    const normPrompt = clean.prompt.toLowerCase();
+    if (existingPromptSet.has(normPrompt) || batchPromptSet.has(normPrompt)) continue;
+    batchPromptSet.add(normPrompt);
+    validatedItems.push(clean);
+  }
+
+  if (validatedItems.length === 0) {
+    throw new ValidationError(
+      "Generated questions failed grounding, uniqueness, or 4-option validation rules"
+    );
+  }
+
   const now = new Date().toISOString();
-  const status =
-    autoApprove && (user.role === "Teacher" || user.role === "Admin")
-      ? "APPROVED"
-      : "PENDING_REVIEW";
+  // Never auto-approve AI-generated questions (FR-14 / Section 7): always require teacher review
+  const status = "PENDING_REVIEW";
 
   const saved = [];
-  for (let idx = 0; idx < generated.length; idx += 1) {
-    const item = generated[idx];
-    const matchedChunk = chunkMetaByFile.get(`${item.sourceFile}::${item.sourcePage}`);
+  for (let idx = 0; idx < validatedItems.length; idx += 1) {
+    const item = validatedItems[idx];
     const q = await adapters.repos.questions.create({
       ...(adapters.repos.driver === "mongo"
         ? {}
@@ -75,21 +152,32 @@ async function generateMcqsForTopic(
       options: item.options,
       correctIndex: item.correctIndex,
       explanation: item.explanation,
-      difficulty,
+      difficulty: item.difficulty,
       status,
       sourceFile: item.sourceFile,
       sourcePage: item.sourcePage,
-      ...(matchedChunk && matchedChunk.materialId
-        ? { materialId: matchedChunk.materialId }
-        : {}),
-      ...(matchedChunk && matchedChunk.version
-        ? { materialVersion: matchedChunk.version }
-        : {}),
+      ...(item.materialId ? { materialId: item.materialId } : {}),
+      ...(item.materialVersion ? { materialVersion: item.materialVersion } : {}),
       createdBy: user.id,
       createdAt: now,
     });
     saved.push(q);
   }
+
+  await adapters.repos.auditLogs.create({
+    ...(adapters.repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
+    action: "MCQS_GENERATED_PENDING_REVIEW",
+    actorId: user.id,
+    targetId: courseId,
+    details: {
+      courseId,
+      topicId,
+      materialId: selectedMaterial ? selectedMaterial.id : null,
+      difficulty,
+      generatedCount: saved.length,
+    },
+    createdAt: now,
+  });
 
   return saved;
 }
@@ -132,11 +220,21 @@ async function reviewQuestion({ courseId, questionId, decision, edits = {} }, us
       if (typeof edits.prompt === "string" && edits.prompt.trim()) {
         patch.prompt = edits.prompt.trim();
       }
-      if (Array.isArray(edits.options) && edits.options.length >= 2) {
-        patch.options = edits.options.map((o) => String(o).trim());
+      if (edits.options !== undefined) {
+        const cleanedOpts = Array.isArray(edits.options)
+          ? edits.options.map((o) => String(o ?? "").trim()).filter(Boolean)
+          : [];
+        if (cleanedOpts.length !== 4 || new Set(cleanedOpts.map((o) => o.toLowerCase())).size !== 4) {
+          throw new ValidationError("Edited question must have 4 distinct non-empty options");
+        }
+        patch.options = cleanedOpts;
       }
-      if (Number.isInteger(edits.correctIndex)) {
-        patch.correctIndex = edits.correctIndex;
+      if (edits.correctIndex !== undefined) {
+        const idx = Number(edits.correctIndex);
+        if (!Number.isInteger(idx) || idx < 0 || idx > 3) {
+          throw new ValidationError("correctIndex must be an integer between 0 and 3");
+        }
+        patch.correctIndex = idx;
       }
       if (typeof edits.explanation === "string" && edits.explanation.trim()) {
         patch.explanation = edits.explanation.trim();

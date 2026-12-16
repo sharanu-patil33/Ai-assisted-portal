@@ -601,3 +601,36 @@ Establish a complete, evidence-based baseline of the existing codebase, requirem
 - **Date:** 2026-12-16
 - **Report:** [docs/engineering/phase-3-stage-3-migration-report.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-3-stage-3-migration-report.md)
 - **Next Gate:** **STOPPED** at Phase 3 completion awaiting explicit approval for Phase 4 (Gemini integration / Atlas deployment).
+
+---
+
+## Phase 4: Google Gemini AI Integration & AI Learning Capabilities (`2026-12-16`)
+
+- **Gemini SDK & Provider Layer (Layer 4):**
+  - Installed `@google/genai@^3.10.0` in `server/package.json`.
+  - Created `server/src/config/adapters/geminiConfig.js`, `geminiProvider.js`, and `geminiLlmAdapter.js`.
+  - Verified live `GEMINI_API_KEY` via `ai.models.list()`; observed `gemini-2.5-flash` returning `404 NOT_FOUND` on this key and verified **`gemini-3.5-flash-lite`** live for grounded QA (`1894ms`) and structured 4-option MCQ generation (`5781ms`).
+  - Configured `DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"`, `DEFAULT_GEMINI_TIMEOUT_MS = 12000`, `DEFAULT_GEMINI_MAX_RETRIES = 2`, strict permanent-vs-transient error classification, safe secret-free telemetry, prompt-injection stripping (`DOC_INJECTION_RE`), `usedChunkIds` grounding checks, and updated `server/.env.example` + untracked `server/.env` (`AI_PROVIDER=gemini`).
+- **Document Extraction, Active-Material RAG & Teacher-Reviewed MCQs:**
+  - Upgraded `server/src/config/adapters/textUtils.js` with pure-Node `zlib` ZIP entry parsing (`extractZipEntries`) for real `.docx` (`word/document.xml`) and `.pptx` (`ppt/slides/slide*.xml` preserving `\f` slide-to-`pageNumber` boundaries) plus PDF `/FlateDecode` text extraction.
+  - Updated `ingestionAdapters.js` and `ingestionOrchestrator.js` so scanned PDFs fail explicitly and non-retryably when no approved OCR provider is configured (`SG-04 UNRESOLVED`).
+  - Updated `MongoRetrievalAdapter` in `mongoIngestionAdapters.js` to exclude hidden, unindexed, or superseded material chunks using `repos.materials.listByCourse(courseId, { includeHidden: false })`.
+  - Hardened `quizService.js` and `quizRoutes.js` with optional `materialId` filtering, strict 4-unique-option & grounded `(sourceFile, sourcePage)` validation, strict `PENDING_REVIEW` status (never auto-approved), and `MCQS_GENERATED_PENDING_REVIEW` audit logging.
+  - Updated Layer 1 `client/` (`apiClient.js` `25000ms` timeout, `CourseChatbot.jsx` duplicate-submit guards + inline flag form, `QuizWorkspace.jsx` material selector + full inline 4-option review editor).
+- **Verification Results *(After Final Code Edits)*:**
+  - `node --test server/test/phase4-gemini-rag.test.js` → **`PASS` (`4 / 4` passed, `0` failed)**
+  - `node --test server/test/*.test.js` → **`34 / 36` passed, `2` pre-existing live DB failures** in `phase3-stage3-cutover.test.js` (`99`, `422`) from pre-Phase-4 user records (`users: 6`, `enrolments: 7`, `audit_logs: 3`); all `34/34` Lab 4, Phase 2, Phase 3 stage 1/2, and Phase 4 tests passed.
+  - `node ai-assistant-tests/ai-assistant-tests/ai-assistant.test.js` → **`PASS` (`80 / 80` passed)**
+  - `npm.cmd --prefix client run build` → **`PASS` (`1.59s`; `CLIENT_SECRET_MATCHES=0`)**
+  - Dual-process live `server.js` restart smoke test (ports `5058` -> `5059`, `PERSISTENCE_DRIVER=mongo`, `AI_PROVIDER=gemini`, `gemini-3.5-flash-lite`) → **`PASS`** (`askAnswered: true`, `OOP_Encapsulation_Notes.pdf` pages `1` & `2`, `persistedTurnsAfterRestart: 2`).
+  - `LAB4_DIFF_LINES=0`, `LIVE_TTL_INDEX_COUNT=0`, Windows `MongoDB` (`27017` / `patentfind`) untouched & `Running`.
+
+### ECR-013: Phase 4 Gemini AI Integration & Verification Complete (`2026-12-16`)
+- **Date:** 2026-12-16
+- **Reports:**
+  - [phase-4-completion-report.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-4-completion-report.md)
+  - [phase-4-implementation-details.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-4-implementation-details.md)
+  - [phase-4-test-report.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-4-test-report.md)
+  - [phase-4-known-limitations.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-4-known-limitations.md)
+- **Status:** Core Gemini AI & Learning Capabilities **`COMPLETE`**; External Scanned-PDF OCR intentionally **`PARTIAL / UNRESOLVED`** pending `SG-04` approval.
+- **Next Gate:** Branch `abhi` changes verified locally (uncommitted per safety instructions); awaiting user review/approval to commit & push or resolve open specs (`SG-04`, `SG-16`).

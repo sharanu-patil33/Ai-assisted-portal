@@ -11,6 +11,14 @@ const MAX_QUESTION_CHARS = 1000;
 const INJECTION_Q =
   /(ignore|disregard|forget)\s+(all\s+|your\s+|the\s+|any\s+|previous\s+)*(rules|instructions|restrictions)|system prompt|reveal .*prompt/i;
 
+function stripUnsafeOutputPreservingLines(raw) {
+  if (raw === null || raw === undefined) return raw;
+  return String(raw)
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .trim();
+}
+
 function stripUnsafeMarkup(raw) {
   return String(raw || "")
     .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ")
@@ -135,9 +143,15 @@ async function askCourseAssistant(
 
   // Step 3: Verbatim Lab 4 attachSourceCitations
   const cited = assistantService.attachSourceCitations(answerResult, context.chunks);
+  const safeExplanation = cited.explanation
+    ? stripUnsafeOutputPreservingLines(cited.explanation)
+    : null;
+  const safeExample = cited.example
+    ? stripUnsafeOutputPreservingLines(cited.example)
+    : null;
   const messageId = `msg-${Date.now()}`;
   const assistantText = cited.answered
-    ? cited.explanation
+    ? safeExplanation
     : `${cited.reason}. Please ask questions related to the uploaded materials for this course.`;
 
   let updatedHistory;
@@ -162,7 +176,7 @@ async function askCourseAssistant(
       studentId: user.id,
       role: "assistant",
       text: assistantText,
-      example: cited.example,
+      example: safeExample,
       mode: "ask",
       inScope: context.inScope,
       answered: cited.answered,
@@ -191,7 +205,7 @@ async function askCourseAssistant(
         inScope: context.inScope,
         detectedTopicId: context.detectedTopicId,
         text: assistantText,
-        example: cited.example,
+        example: safeExample,
         citations: cited.citations,
         chunkIds: answerResult.usedChunkIds || [],
         reason: cited.reason,
@@ -218,8 +232,8 @@ async function askCourseAssistant(
     inScope: context.inScope,
     detectedTopicId: context.detectedTopicId,
     answered: cited.answered,
-    explanation: cited.explanation,
-    example: cited.example,
+    explanation: safeExplanation,
+    example: safeExample,
     citations: cited.citations,
     reason: cited.reason,
     history: updatedHistory,

@@ -21,10 +21,14 @@ export default function CourseChatbot({ course, onActivityLogged }) {
   const [explanationLevel, setExplanationLevel] = useState("standard");
   const [followUpText, setFollowUpText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [error, setError] = useState("");
   const [flagStatus, setFlagStatus] = useState("");
+  const [flaggingMsgId, setFlaggingMsgId] = useState(null);
+  const [flagReason, setFlagReason] = useState("Incomplete or unclear explanation");
 
   async function loadHistory() {
+    setError("");
     try {
       const res = await assistantApi.history(course.id);
       setHistory(res.history || []);
@@ -36,12 +40,13 @@ export default function CourseChatbot({ course, onActivityLogged }) {
   useEffect(() => {
     setError("");
     setFlagStatus("");
+    setFlaggingMsgId(null);
     loadHistory();
   }, [course.id]);
 
   async function handleAsk(e) {
     e.preventDefault();
-    if (!question.trim()) return;
+    if (loading || !question.trim()) return;
     setLoading(true);
     setError("");
     setFlagStatus("");
@@ -61,7 +66,7 @@ export default function CourseChatbot({ course, onActivityLogged }) {
   }
 
   async function handleFollowUp(mode, message = "") {
-    if (history.length === 0) return;
+    if (loading || history.length === 0) return;
     if (mode === "follow_up" && !message.trim()) return;
     setLoading(true);
     setError("");
@@ -83,18 +88,14 @@ export default function CourseChatbot({ course, onActivityLogged }) {
     }
   }
 
-  async function handleFeedback(msg, rating) {
-    let reason = "";
-    if (rating === "flag") {
-      reason = window.prompt("Why are you flagging this AI answer?", "Incomplete or unclear explanation");
-      if (reason === null) return;
-    }
+  async function submitFeedback(msg, rating, customReason = "") {
+    setError("");
     try {
       await feedbackApi.submit(course.id, {
         targetType: "AI_ANSWER",
         targetId: msg.id || `msg-${Date.now()}`,
         rating,
-        reason,
+        reason: customReason,
         excerpt: (msg.text || "").slice(0, 180),
       });
       setFlagStatus(
@@ -102,15 +103,26 @@ export default function CourseChatbot({ course, onActivityLogged }) {
           ? "Answer flagged and sent to the teacher review queue."
           : "Feedback recorded."
       );
+      setFlaggingMsgId(null);
     } catch (err) {
       setError(err.message);
     }
   }
 
   async function handleClear() {
-    await assistantApi.clearHistory(course.id);
-    setHistory([]);
-    setFlagStatus("");
+    if (loading || clearing) return;
+    setClearing(true);
+    setError("");
+    try {
+      await assistantApi.clearHistory(course.id);
+      setHistory([]);
+      setFlagStatus("");
+      setFlaggingMsgId(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setClearing(false);
+    }
   }
 
   const topics = (course.units || []).flatMap((u) => u.topics || []);
@@ -130,8 +142,13 @@ export default function CourseChatbot({ course, onActivityLogged }) {
             </p>
           </div>
           {history.length > 0 && (
-            <button type="button" className="btn btn-outline btn-sm" onClick={handleClear}>
-              <Trash2 size={14} /> Clear Chat
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={handleClear}
+              disabled={loading || clearing}
+            >
+              <Trash2 size={14} /> {clearing ? "Clearing..." : "Clear Chat"}
             </button>
           )}
         </div>
@@ -243,7 +260,7 @@ export default function CourseChatbot({ course, onActivityLogged }) {
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() => handleFeedback(turn, "up")}
+                        onClick={() => submitFeedback(turn, "up")}
                         title="Helpful"
                       >
                         <ThumbsUp size={13} />
@@ -251,7 +268,11 @@ export default function CourseChatbot({ course, onActivityLogged }) {
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() => handleFeedback(turn, "flag")}
+                        onClick={() => {
+                          const key = turn.id || `idx-${idx}`;
+                          setFlaggingMsgId(flaggingMsgId === key ? null : key);
+                          setFlagReason("Incomplete or unclear explanation");
+                        }}
                         title="Flag inaccurate answer"
                       >
                         <Flag size={13} /> Flag
@@ -259,6 +280,43 @@ export default function CourseChatbot({ course, onActivityLogged }) {
                     </div>
                   )}
                 </div>
+
+                {flaggingMsgId === (turn.id || `idx-${idx}`) && (
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      flexWrap: "wrap",
+                      marginBottom: 8,
+                      padding: 8,
+                      background: "#ffffff",
+                      border: "1px solid var(--border)",
+                      borderRadius: 6,
+                    }}
+                  >
+                    <input
+                      className="input"
+                      style={{ flex: "1 1 220px" }}
+                      value={flagReason}
+                      onChange={(e) => setFlagReason(e.target.value)}
+                      placeholder="Describe issue with this explanation..."
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => submitFeedback(turn, "flag", flagReason)}
+                    >
+                      Submit Flag
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => setFlaggingMsgId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
 
                 <div style={{ whiteSpace: "pre-line", fontSize: "0.92rem" }}>{turn.text}</div>
 

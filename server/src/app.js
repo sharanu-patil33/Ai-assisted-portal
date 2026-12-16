@@ -59,6 +59,10 @@ function createApp(customStore = null, options = {}) {
     driver: options.driver || (customStore ? "local" : undefined),
     env: options.env,
     allowDisconnectedMongo: Boolean(options.allowDisconnectedMongo),
+    aiProvider: options.aiProvider,
+    geminiConfig: options.geminiConfig,
+    geminiClient: options.geminiClient,
+    geminiClientFactory: options.geminiClientFactory,
   });
   adapters.jobQueueAdapter.registerHandlers({
     onEnqueue: (jobId) => enqueueIngestionJob(jobId, adapters),
@@ -100,6 +104,7 @@ function createApp(customStore = null, options = {}) {
       status: "ok",
       architecture: "5-layer-modular",
       persistenceDriver: adapters.repos.driver || "local",
+      aiProvider: adapters.aiProviderName || "deterministic",
       timestamp: new Date().toISOString(),
     });
   });

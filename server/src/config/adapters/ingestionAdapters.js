@@ -71,6 +71,11 @@ function createIngestionAdapters(store) {
           return splitTextIntoPages(extracted);
         }
       }
+      if (material.isScanned) {
+        throw new Error(
+          "OCR engine unavailable for scanned PDF: no approved external OCR provider is configured (SG-04 UNRESOLVED)."
+        );
+      }
       return [];
     },
   };

@@ -13,14 +13,14 @@ function createQuizRoutes(adapters, authMiddleware) {
     "/course/:courseId/generate",
     authMiddleware.requireRole("Teacher", "Admin"),
     asyncHandler(async (req, res) => {
-      const { topicId, count, difficulty, autoApprove } = req.body || {};
+      const { topicId, materialId = null, count, difficulty } = req.body || {};
       const questions = await quizService.generateMcqsForTopic(
         {
           courseId: req.params.courseId,
           topicId,
+          materialId: materialId || null,
           count,
           difficulty,
-          autoApprove: Boolean(autoApprove),
         },
         req.user,
         adapters

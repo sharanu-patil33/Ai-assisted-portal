@@ -39,10 +39,29 @@ function createMongoStorageAdapters(repos) {
   const retrievalAdapter = {
     async searchApprovedChunks({ courseId, query }) {
       if (!courseId) return [];
-      const activeApprovedChunks = await repos.chunks.listByCourse(courseId, {
-        activeOnly: true,
+      const [activeMaterials, activeApprovedChunks] = await Promise.all([
+        repos.materials.listByCourse(courseId, { includeHidden: false }),
+        repos.chunks.listByCourse(courseId, { activeOnly: true }),
+      ]);
+
+      // Defense in depth: only retrieve chunks belonging to active, approved, non-deleted materials
+      // at their latest active version (never stale/hidden/unapproved material content).
+      const allowedVersions = new Map();
+      for (const m of activeMaterials) {
+        if (m.active === true && m.approved !== false && !m.deletedAt) {
+          allowedVersions.set(m.id, Number(m.currentVersion ?? m.version ?? 1));
+        }
+      }
+
+      const eligibleChunks = activeApprovedChunks.filter((ch) => {
+        if (ch.courseId !== courseId || ch.active !== true || ch.approved !== true) {
+          return false;
+        }
+        const expectedVer = allowedVersions.get(ch.materialId);
+        return expectedVer !== undefined && Number(ch.version) === expectedVer;
       });
-      return scoreCourseChunks(activeApprovedChunks, query);
+
+      return scoreCourseChunks(eligibleChunks, query);
     },
   };
 

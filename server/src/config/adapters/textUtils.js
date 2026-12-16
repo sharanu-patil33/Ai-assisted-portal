@@ -73,46 +73,197 @@ function splitTextIntoPages(text, charsPerPage = 900) {
   return pages;
 }
 
-function extractReadableTextFromBuffer(buffer, fileType) {
-  if (!buffer) return "";
-  const raw = Buffer.isBuffer(buffer) ? buffer.toString("latin1") : String(buffer);
+const zlib = require("zlib");
 
-  if (fileType === "TXT") {
-    return Buffer.isBuffer(buffer) ? buffer.toString("utf8") : String(buffer);
+function decodeXmlEntities(text) {
+  return String(text || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+function extractZipEntries(buf) {
+  const entries = new Map();
+  // Prefer ZIP Central Directory (PK\x01\x02) so data-descriptor entries with size=0 in LFH work cleanly
+  const eocdSig = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+  let eocdOffset = -1;
+  for (let i = Math.max(0, buf.length - 65557); i <= buf.length - 22; i += 1) {
+    if (buf.subarray(i, i + 4).equals(eocdSig)) {
+      eocdOffset = i;
+    }
   }
 
-  if (fileType === "DOCX" || fileType === "PPTX") {
-    const utf8 = Buffer.isBuffer(buffer) ? buffer.toString("utf8") : String(buffer);
-    const xmlMatches = utf8.match(/<(?:w:t|a:t)[^>]*>([^<]+)<\/(?:w:t|a:t)>/g);
-    if (xmlMatches && xmlMatches.length > 0) {
-      return xmlMatches
-        .map((tag) => tag.replace(/<[^>]+>/g, ""))
-        .join(" ")
-        .trim();
+  if (eocdOffset !== -1) {
+    const cdSize = buf.readUInt32LE(eocdOffset + 12);
+    const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+    let ptr = cdOffset;
+    const cdEnd = Math.min(buf.length, cdOffset + cdSize);
+
+    while (ptr + 46 <= cdEnd && buf.readUInt32LE(ptr) === 0x02014b50) {
+      const compressionMethod = buf.readUInt16LE(ptr + 10);
+      const compSize = buf.readUInt32LE(ptr + 20);
+      const nameLen = buf.readUInt16LE(ptr + 28);
+      const extraLen = buf.readUInt16LE(ptr + 30);
+      const commentLen = buf.readUInt16LE(ptr + 32);
+      const lfhOffset = buf.readUInt32LE(ptr + 42);
+      const entryName = buf.subarray(ptr + 46, ptr + 46 + nameLen).toString("utf8");
+
+      if (lfhOffset + 30 <= buf.length && buf.readUInt32LE(lfhOffset) === 0x04034b50) {
+        const lfhNameLen = buf.readUInt16LE(lfhOffset + 26);
+        const lfhExtraLen = buf.readUInt16LE(lfhOffset + 28);
+        const dataStart = lfhOffset + 30 + lfhNameLen + lfhExtraLen;
+        const compressed = buf.subarray(dataStart, Math.min(buf.length, dataStart + compSize));
+        try {
+          let contentBuf = null;
+          if (compressionMethod === 0) contentBuf = compressed;
+          else if (compressionMethod === 8) contentBuf = zlib.inflateRawSync(compressed);
+          if (contentBuf) entries.set(entryName, contentBuf.toString("utf8"));
+        } catch (_err) {
+          // Ignore malformed ZIP member
+        }
+      }
+      ptr += 46 + nameLen + extraLen + commentLen;
     }
-    return utf8.replace(/[^\x20-\x7E\n]/g, " ").replace(/\s+/g, " ").trim();
+    return entries;
+  }
+
+  // Fallback scan of Local File Headers (PK\x03\x04)
+  let ptr = 0;
+  while (ptr + 30 <= buf.length && buf.readUInt32LE(ptr) === 0x04034b50) {
+    const compressionMethod = buf.readUInt16LE(ptr + 8);
+    const compSize = buf.readUInt32LE(ptr + 18);
+    const nameLen = buf.readUInt16LE(ptr + 26);
+    const extraLen = buf.readUInt16LE(ptr + 28);
+    const entryName = buf.subarray(ptr + 30, ptr + 30 + nameLen).toString("utf8");
+    const dataStart = ptr + 30 + nameLen + extraLen;
+    if (compSize === 0 || dataStart + compSize > buf.length) break;
+    const compressed = buf.subarray(dataStart, dataStart + compSize);
+    try {
+      let contentBuf = null;
+      if (compressionMethod === 0) contentBuf = compressed;
+      else if (compressionMethod === 8) contentBuf = zlib.inflateRawSync(compressed);
+      if (contentBuf) entries.set(entryName, contentBuf.toString("utf8"));
+    } catch (_err) {
+      // Skip corrupt member
+    }
+    ptr = dataStart + compSize;
+  }
+  return entries;
+}
+
+function extractXmlTagText(xml, tagPattern) {
+  const withBreaks = String(xml || "")
+    .replace(/<\/(?:w:p|a:p)>/g, "\n");
+  const matches = withBreaks.match(tagPattern);
+  if (!matches || matches.length === 0) return "";
+  return decodeXmlEntities(
+    matches
+      .map((part) => (part.startsWith("<") ? part.replace(/<[^>]+>/g, "") : part))
+      .join(" ")
+  )
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+function extractPdfOperatorsFromText(source) {
+  const parts = [];
+  // Match (text) Tj operators
+  const tjRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g;
+  let m;
+  while ((m = tjRe.exec(source)) !== null) {
+    parts.push(m[1].replace(/\\([()\\nrt])/g, (_s, c) => (c === "n" ? "\n" : c)));
+  }
+  // Match [(text) -10 (text)] TJ arrays
+  const tjArrRe = /\[([\s\S]*?)\]\s*TJ/g;
+  while ((m = tjArrRe.exec(source)) !== null) {
+    const innerRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)/g;
+    let im;
+    const segs = [];
+    while ((im = innerRe.exec(m[1])) !== null) {
+      segs.push(im[1].replace(/\\([()\\])/g, "$1"));
+    }
+    if (segs.length > 0) parts.push(segs.join(""));
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+function extractReadableTextFromBuffer(buffer, fileType) {
+  if (!buffer) return "";
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+
+  if (fileType === "TXT") {
+    return buf.toString("utf8");
+  }
+
+  if (fileType === "DOCX") {
+    const entries = extractZipEntries(buf);
+    if (entries.has("word/document.xml")) {
+      const text = extractXmlTagText(
+        entries.get("word/document.xml"),
+        /(?:<w:t[^>]*>[^<]*<\/w:t>|\n)/g
+      );
+      if (text) return text;
+    }
+    // Fallback for synthetic uncompressed test buffers without ZIP directory
+    const utf8 = buf.toString("utf8");
+    const fallback = extractXmlTagText(utf8, /<w:t[^>]*>[^<]+<\/w:t>/g);
+    return fallback || "";
+  }
+
+  if (fileType === "PPTX") {
+    const entries = extractZipEntries(buf);
+    const slideNames = [...entries.keys()]
+      .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+      .sort((a, b) => {
+        const na = Number(a.match(/slide(\d+)\.xml/i)?.[1] || 0);
+        const nb = Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0);
+        return na - nb;
+      });
+    if (slideNames.length > 0) {
+      const slidesText = slideNames
+        .map((name) =>
+          extractXmlTagText(entries.get(name), /(?:<a:t[^>]*>[^<]*<\/a:t>|\n)/g)
+        )
+        .filter(Boolean);
+      // Preserve explicit slide page breaks using \f so slide N maps to pageNumber N
+      return slidesText.join("\f");
+    }
+    const utf8 = buf.toString("utf8");
+    return extractXmlTagText(utf8, /<a:t[^>]*>[^<]+<\/a:t>/g) || "";
   }
 
   if (fileType === "PDF") {
-    const tjMatches = [];
-    const regex = /\(([^()]{3,240})\)\s*Tj/g;
-    let m;
-    while ((m = regex.exec(raw)) !== null) {
-      tjMatches.push(m[1].replace(/\\([()\\])/g, "$1"));
+    const raw = buf.toString("latin1");
+    const chunks = [];
+
+    // 1. Decompress FlateDecode streams where present
+    const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+    let sm;
+    while ((sm = streamRe.exec(raw)) !== null) {
+      const streamBytes = Buffer.from(sm[1], "latin1");
+      try {
+        const inflated = zlib.inflateSync(streamBytes).toString("latin1");
+        const fromStream = extractPdfOperatorsFromText(inflated);
+        if (fromStream) chunks.push(fromStream);
+      } catch (_err) {
+        const plainFromStream = extractPdfOperatorsFromText(sm[1]);
+        if (plainFromStream) chunks.push(plainFromStream);
+      }
     }
-    if (tjMatches.length > 0) {
-      return tjMatches.join(" ").trim();
+
+    // 2. Also inspect uncompressed PDF operators directly
+    const directOps = extractPdfOperatorsFromText(raw);
+    if (directOps && chunks.length === 0) {
+      chunks.push(directOps);
     }
-    const printable = raw
-      .replace(/[^\x20-\x7E\n]/g, " ")
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(
-        (l) =>
-          l.length > 12 &&
-          !/^(%PDF|obj|endobj|stream|endstream|xref|trailer|startxref|<<|>>|\/\w+)/.test(l)
-      );
-    return printable.join("\n").trim();
+
+    return chunks.join("\f").trim();
   }
 
   return "";
