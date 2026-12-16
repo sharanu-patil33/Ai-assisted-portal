@@ -27,6 +27,25 @@ function createAnalyticsRoutes(adapters, authMiddleware) {
   );
 
   router.get(
+    "/course/:courseId/activities",
+    asyncHandler(async (req, res) => {
+      const result = await analyticsService.listStudentActivities(
+        req.params.courseId,
+        {
+          topicId: req.query.topicId || null,
+          type: req.query.type || null,
+          limit: req.query.limit,
+          offset: req.query.offset,
+          studentId: req.query.studentId || null,
+        },
+        req.user,
+        adapters.repos
+      );
+      res.json(result);
+    })
+  );
+
+  router.get(
     "/course/:courseId/teacher-dashboard",
     authMiddleware.requireRole("Teacher", "Admin"),
     asyncHandler(async (req, res) => {

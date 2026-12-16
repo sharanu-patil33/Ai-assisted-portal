@@ -11,6 +11,66 @@ const {
 
 const COURSE_CODE_RE = /^[A-Za-z0-9_-]{2,20}$/;
 
+function normalizePrereqList(topic = {}) {
+  const raw = Array.isArray(topic.prerequisiteTopicIds)
+    ? topic.prerequisiteTopicIds
+    : topic.prerequisiteTopicId
+    ? [topic.prerequisiteTopicId]
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const id of raw) {
+    if (typeof id === "string" && id.trim() && !seen.has(id.trim())) {
+      seen.add(id.trim());
+      out.push(id.trim());
+    }
+  }
+  return out;
+}
+
+function validateCourseTopicGraph(units = []) {
+  const topicMap = new Map();
+  for (const u of units || []) {
+    for (const t of u.topics || []) {
+      const tid = t.topicId || t.id;
+      if (tid) {
+        topicMap.set(tid, normalizePrereqList(t));
+      }
+    }
+  }
+
+  for (const [tid, prereqs] of topicMap.entries()) {
+    for (const pid of prereqs) {
+      if (pid === tid) {
+        throw new ValidationError(`Topic "${tid}" cannot list itself as a prerequisite`);
+      }
+      if (!topicMap.has(pid)) {
+        throw new ValidationError(`Prerequisite topic "${pid}" does not exist in this course`);
+      }
+    }
+  }
+
+  const state = new Map(); // 0=unvisited, 1=visiting, 2=visited
+  function dfs(nodeId) {
+    const st = state.get(nodeId) || 0;
+    if (st === 1) {
+      throw new ValidationError(`Circular topic prerequisite detected involving "${nodeId}"`);
+    }
+    if (st === 2) return;
+    state.set(nodeId, 1);
+    for (const pid of topicMap.get(nodeId) || []) {
+      dfs(pid);
+    }
+    state.set(nodeId, 2);
+  }
+
+  for (const tid of topicMap.keys()) {
+    if ((state.get(tid) || 0) === 0) {
+      dfs(tid);
+    }
+  }
+}
+
 async function assertCourseAccess(
   courseId,
   user,
@@ -107,16 +167,22 @@ async function createCourse({ code, title, description = "", units = [] }, user,
         title: String(u.title || `Unit ${uIdx + 1}`).trim(),
         order: uIdx + 1,
         topics: Array.isArray(u.topics)
-          ? u.topics.map((t, tIdx) => ({
-              id: t.topicId || t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
-              topicId: t.topicId || t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
-              title: String(t.title || `Topic ${tIdx + 1}`).trim(),
-              order: tIdx + 1,
-              prerequisiteTopicId: t.prerequisiteTopicId || null,
-            }))
+          ? u.topics.map((t, tIdx) => {
+              const prereqIds = normalizePrereqList(t);
+              return {
+                id: t.topicId || t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
+                topicId: t.topicId || t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
+                title: String(t.title || `Topic ${tIdx + 1}`).trim(),
+                order: tIdx + 1,
+                prerequisiteTopicIds: prereqIds,
+                prerequisiteTopicId: prereqIds[0] || null,
+              };
+            })
           : [],
       }))
     : [];
+
+  validateCourseTopicGraph(normalizedUnits);
 
   return repos.courses.create({
     ...(repos.driver === "mongo"
@@ -133,7 +199,7 @@ async function createCourse({ code, title, description = "", units = [] }, user,
 
 async function addTopicToCourse(
   courseId,
-  { unitId, unitTitle, topicTitle, prerequisiteTopicId = null },
+  { unitId, unitTitle, topicTitle, prerequisiteTopicId = null, prerequisiteTopicIds = null },
   user,
   repos
 ) {
@@ -144,7 +210,9 @@ async function addTopicToCourse(
     throw new ValidationError("Topic title is required");
   }
 
-  const units = Array.isArray(course.units) ? course.units : [];
+  const units = Array.isArray(course.units)
+    ? course.units.map((u) => ({ ...u, topics: [...(u.topics || [])] }))
+    : [];
   let unit = unitId ? units.find((u) => (u.unitId || u.id) === unitId) : null;
   if (!unit) {
     const newUnitId = `u-${Date.now()}`;
@@ -163,17 +231,52 @@ async function addTopicToCourse(
   }
 
   const newTopicId = `t-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const prereqIds = normalizePrereqList({ prerequisiteTopicId, prerequisiteTopicIds });
   const topic = {
     id: newTopicId,
     topicId: newTopicId,
     title: topicTitle.trim(),
     order: (unit.topics || []).length + 1,
-    prerequisiteTopicId: prerequisiteTopicId || null,
-    prerequisiteTopicIds: prerequisiteTopicId ? [prerequisiteTopicId] : [],
+    prerequisiteTopicId: prereqIds[0] || null,
+    prerequisiteTopicIds: prereqIds,
   };
   unit.topics.push(topic);
+  validateCourseTopicGraph(units);
   const updatedCourse = await repos.courses.update(courseId, { units });
   return { course: updatedCourse || course, topic };
+}
+
+async function updateTopicPrerequisites(
+  courseId,
+  topicId,
+  { prerequisiteTopicIds = [], prerequisiteTopicId = null },
+  user,
+  repos
+) {
+  const course = await assertCourseAccess(courseId, user, repos, {
+    requireTeacherOwnership: true,
+  });
+  const units = (course.units || []).map((u) => ({
+    ...u,
+    topics: (u.topics || []).map((t) => ({ ...t })),
+  }));
+  let targetTopic = null;
+  for (const unit of units) {
+    const found = unit.topics.find((t) => (t.topicId || t.id) === topicId);
+    if (found) {
+      targetTopic = found;
+      break;
+    }
+  }
+  if (!targetTopic) {
+    throw new NotFoundError("Topic not found in this course");
+  }
+  const prereqIds = normalizePrereqList({ prerequisiteTopicIds, prerequisiteTopicId });
+  targetTopic.prerequisiteTopicIds = prereqIds;
+  targetTopic.prerequisiteTopicId = prereqIds[0] || null;
+  validateCourseTopicGraph(units);
+  const updatedCourse = await repos.courses.update(courseId, { units });
+  return { course: updatedCourse || course, topic: targetTopic };
 }
 
 async function enrolStudent({ courseCode, courseId }, student, repos) {
@@ -226,7 +329,9 @@ module.exports = {
   getCourseById,
   createCourse,
   addTopicToCourse,
+  updateTopicPrerequisites,
   enrolStudent,
   findTopicInCourse,
+  validateCourseTopicGraph,
 };
 

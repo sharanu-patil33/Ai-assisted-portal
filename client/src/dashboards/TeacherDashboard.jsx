@@ -11,6 +11,7 @@ export default function TeacherDashboard({ course, refreshKey, onCourseUpdated }
   const [error, setError] = useState("");
   const [unitTitle, setUnitTitle] = useState("");
   const [topicTitle, setTopicTitle] = useState("");
+  const [prerequisiteIds, setPrerequisiteIds] = useState([]);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -53,10 +54,12 @@ export default function TeacherDashboard({ course, refreshKey, onCourseUpdated }
       await coursesApi.addTopic(course.id, {
         unitTitle: unitTitle.trim() || undefined,
         topicTitle: topicTitle.trim(),
+        prerequisiteTopicIds: prerequisiteIds,
       });
       setNotice(`Added topic "${topicTitle.trim()}" to ${course.code}.`);
       setTopicTitle("");
       setUnitTitle("");
+      setPrerequisiteIds([]);
       if (onCourseUpdated) onCourseUpdated();
     } catch (err) {
       setError(err.message);
@@ -275,6 +278,28 @@ export default function TeacherDashboard({ course, refreshKey, onCourseUpdated }
               required
             />
           </div>
+          {(course.units || []).flatMap((u) => u.topics || []).length > 0 && (
+            <div>
+              <label className="label">Prerequisite Topics (optional)</label>
+              <select
+                multiple
+                className="select"
+                style={{ minHeight: 74 }}
+                value={prerequisiteIds}
+                onChange={(e) =>
+                  setPrerequisiteIds(Array.from(e.target.selectedOptions, (o) => o.value))
+                }
+              >
+                {(course.units || [])
+                  .flatMap((u) => u.topics || [])
+                  .map((tp) => (
+                    <option key={tp.id} value={tp.id}>
+                      {tp.title}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           <button type="submit" className="btn btn-primary">
             <Plus size={15} /> Add Topic
           </button>

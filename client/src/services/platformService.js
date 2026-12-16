@@ -50,10 +50,10 @@ export const materialsApi = {
       method: "PATCH",
       body: JSON.stringify({ active }),
     }),
-  recordRead: (courseId, topicId) =>
+  recordRead: (courseId, topicId, materialId = null) =>
     apiRequest(`/materials/course/${courseId}/read`, {
       method: "POST",
-      body: JSON.stringify({ topicId }),
+      body: JSON.stringify({ topicId, ...(materialId ? { materialId } : {}) }),
     }),
 };
 
@@ -110,6 +110,15 @@ export const assessmentApi = {
 export const analyticsApi = {
   studentDashboard: (courseId) =>
     apiRequest(`/analytics/course/${courseId}/student-dashboard`),
+  activities: (courseId, params = {}) => {
+    const query = new URLSearchParams();
+    if (params.topicId) query.set("topicId", params.topicId);
+    if (params.type) query.set("type", params.type);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return apiRequest(`/analytics/course/${courseId}/activities${qs}`);
+  },
   teacherDashboard: (courseId) =>
     apiRequest(`/analytics/course/${courseId}/teacher-dashboard`),
   exportCsv: (courseId) =>
@@ -137,5 +146,6 @@ export const feedbackApi = {
 export const notificationsApi = {
   list: () => apiRequest("/notifications"),
   markRead: (id) => apiRequest(`/notifications/${id}/read`, { method: "PATCH" }),
+  markAllRead: () => apiRequest("/notifications/read-all", { method: "PATCH" }),
 };
 

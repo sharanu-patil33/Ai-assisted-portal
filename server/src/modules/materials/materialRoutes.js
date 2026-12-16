@@ -89,15 +89,20 @@ function createMaterialRoutes(adapters, authMiddleware, options = {}) {
   router.post(
     "/course/:courseId/read",
     asyncHandler(async (req, res) => {
+      const body = req.body || {};
       const activity = await materialService.recordMaterialRead(
         {
           courseId: req.params.courseId,
-          topicId: (req.body || {}).topicId,
+          topicId: body.topicId,
+          materialId: body.materialId || null,
         },
         req.user,
         adapters.repos
       );
-      res.status(201).json({ activity });
+      res.status(201).json({
+        activity,
+        deduplicated: Boolean(activity.deduplicated),
+      });
     })
   );
 

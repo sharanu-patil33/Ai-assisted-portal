@@ -12,7 +12,13 @@ function getStatusBadge(status) {
   return "badge badge-amber";
 }
 
-export default function CourseMaterialsPanel({ course, user, onCourseDataChanged }) {
+export default function CourseMaterialsPanel({
+  course,
+  user,
+  highlightedMaterialId = null,
+  highlightedTopicId = null,
+  onCourseDataChanged,
+}) {
   const isTeacherOrAdmin = user.role === "Teacher" || user.role === "Admin";
   const topics = (course.units || []).flatMap((u) =>
     (u.topics || []).map((t) => ({ ...t, unitTitle: u.title }))
@@ -115,8 +121,12 @@ export default function CourseMaterialsPanel({ course, user, onCourseDataChanged
   async function handleMarkRead(mat) {
     setError("");
     try {
-      await materialsApi.recordRead(course.id, mat.topicId);
-      setNotice(`Recorded study progress for "${mat.fileName}".`);
+      const res = await materialsApi.recordRead(course.id, mat.topicId, mat.id);
+      setNotice(
+        res.deduplicated
+          ? `Study progress for "${mat.fileName}" was already logged recently.`
+          : `Recorded study progress for "${mat.fileName}".`
+      );
       if (onCourseDataChanged) onCourseDataChanged();
     } catch (err) {
       setError(err.message);
@@ -258,12 +268,27 @@ export default function CourseMaterialsPanel({ course, user, onCourseDataChanged
                 </tr>
               </thead>
               <tbody>
-                {materials.map((m) => (
-                  <tr key={m.id} style={{ opacity: m.active ? 1 : 0.55 }}>
+                {materials.map((m) => {
+                  const isHighlighted =
+                    (highlightedMaterialId && m.id === highlightedMaterialId) ||
+                    (!highlightedMaterialId && highlightedTopicId && m.topicId === highlightedTopicId);
+                  return (
+                  <tr
+                    key={m.id}
+                    id={`material-row-${m.id}`}
+                    style={{
+                      opacity: m.active ? 1 : 0.55,
+                      background: isHighlighted ? "var(--blue-soft)" : undefined,
+                      outline: isHighlighted ? "2px solid var(--blue)" : undefined,
+                    }}
+                  >
                     <td>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
                         <FileText size={15} color="var(--blue)" />
                         <span>{m.fileName}</span>
+                        {isHighlighted && (
+                          <span className="badge badge-blue">Recommended</span>
+                        )}
                       </div>
                       <div style={{ fontSize: "0.76rem", color: "var(--text-subtle)" }}>
                         {m.fileType} {m.isScanned ? "• Scanned (OCR)" : ""}
@@ -308,7 +333,8 @@ export default function CourseMaterialsPanel({ course, user, onCourseDataChanged
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

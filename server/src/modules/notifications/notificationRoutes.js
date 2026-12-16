@@ -21,6 +21,14 @@ function createNotificationRoutes(adapters, authMiddleware) {
   );
 
   router.patch(
+    "/read-all",
+    asyncHandler(async (req, res) => {
+      const result = await notificationService.markAllAsRead(req.user, adapters.repos);
+      res.json(result);
+    })
+  );
+
+  router.patch(
     "/:notificationId/read",
     asyncHandler(async (req, res) => {
       const notification = await notificationService.markAsRead(

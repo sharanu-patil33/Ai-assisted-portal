@@ -634,3 +634,76 @@ Establish a complete, evidence-based baseline of the existing codebase, requirem
   - [phase-4-known-limitations.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-4-known-limitations.md)
 - **Status:** Core Gemini AI & Learning Capabilities **`COMPLETE`**; External Scanned-PDF OCR intentionally **`PARTIAL / UNRESOLVED`** pending `SG-04` approval.
 - **Next Gate:** Branch `abhi` changes verified locally (uncommitted per safety instructions); awaiting user review/approval to commit & push or resolve open specs (`SG-04`, `SG-16`).
+
+---
+
+## Phase 4 Final Verification & Phase 5 Adaptive Learning Planning (`2026-12-16`)
+
+- **Baseline Inspected (`abhi` @ `d726cef3cb6957a223a90d4d6d91a676e9bd3294`, `main` untouched @ `15f55785b7006fe033e36bfa70084cce0b3dcb01`):**
+  - Clean working tree prior to documentation; verified `d726cef` committed and pushed to `origin/abhi`.
+  - Root-cause verified for both `phase3-stage3-cutover.test.js` failures (`node --test server/test/*.test.js` -> `34 / 36` passed, `2` failed, `5329.28ms`):
+    - Line `99` (`parityPassed: false`): `verifyMigrationParity` reported `discrepancyCount: 4` strictly from post-migration interactive records in `ai_personalized_learning` (`users: +1`, `enrolments: +3`, `recommendations: +2`, `audit_logs: +3`), while all `48` migrated seed documents and all 4 legacy Decisions (`decision1..4`) verified intact (`missingIds: []`, `duplicateIds: 0`).
+    - Line `422` (`enrolledStudents: 3 !== 2`): hardcoded exact count `2` on `CS201` despite post-migration enrolment additions.
+    - Confirmed neither failure is a migration or Phase 4 code defect; preserved live DB intact.
+  - Verified `80 / 80` AI TDR tests (`62.49ms`) and `vite build` (`1.49s`) pass; verified Playwright/Cypress absent (`NOT RUN`) and scanned-PDF OCR intentionally blocked (`SG-04`).
+- **Phase 5 (`FR-16` to `FR-20`) Audit & Design Completed (Design/Planning Only — Zero App Source Modified):**
+  - Audited `analyticsService.js`, `recommendationService.js`, `notificationService.js`, `assessmentService.js`, `quizService.js`, `analyticsAndGovernanceModels.js` / repositories, workers, and React UI (`StudentDashboard.jsx`, `TeacherDashboard.jsx`, `CourseWorkspacePage.jsx`, `CourseMaterialsPanel.jsx`, `Layout.jsx`).
+  - Documented prerequisite drop bug in `recommendationService.js` (`lines 22-30, 88-96`), `notificationService.createNotification` having zero production callers, and missing non-quiz `mastery_records` sync (`MasteryRecord` count currently `0` in MongoDB).
+  - Proposed (`PROPOSED — Pending Approval`) `v2.0` time-decay mastery formula (`SG-10`), rolling 2-attempt adaptive difficulty (`SG-09`), `N = 2` repeat avoidance (`SG-08`), `30-min` `MATERIAL_READ` dedup cooldown (`FR-17`), DAG prerequisite ordering (`SG-11`), and idempotent `dedupKey` reminders (`SG-12`).
+
+### ECR-014: Phase 4 Final Verification & Phase 5 Design Package Complete (`2026-12-16`)
+- **Date:** 2026-12-16
+- **Reports Created:**
+  - [phase-4-final-verification-report.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-4-final-verification-report.md)
+  - [phase-5-requirements-analysis.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-requirements-analysis.md)
+  - [phase-5-implementation-roadmap.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-implementation-roadmap.md)
+  - [phase-5-database-and-api-design.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-database-and-api-design.md)
+  - [phase-5-test-strategy.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-test-strategy.md)
+  - [phase-5-acceptance-checklist.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-acceptance-checklist.md)
+- **Next Gate:** **STOPPED** at Phase 5 planning checkpoint; zero source files modified. Awaiting approval of proposed `SG-08`–`SG-12` / `FR-17` parameters before starting Phase 5 Stage 1.
+- **Confirmed Engineering Rule:** All Phase 5 work strictly follows **Modify + Extend, Never Rebuild** — evolve existing Layer 1–4 modules, routes, schemas, and repositories in-place without parallel `V2` implementations or duplicate business logic.
+
+---
+
+## Phase 5: Personalized Learning, Adaptive Assessment, Analytics & Notifications Implementation (`2026-12-16`)
+
+- **Backend Stages 1–4 & 6 Implemented In-Place (Zero New Collections / Zero New Indexes):**
+  - **Stage 1 (`FR-17`):** Extended `Activity` schema/repositories (`LocalStore` + MongoDB) for `AI_FOLLOW_UP`, `materialId`, `attemptId`, `interactionKind`, `mode`, `difficulty`, `correctCount`, `totalQuestions`; added `30m` `MATERIAL_READ` cooldown deduplication (`materialService.js`) and student-isolated `GET /api/analytics/course/:courseId/activities` (`analyticsRoutes.js`, `analyticsService.js`).
+  - **Stage 2 (`FR-18`):** Implemented configurable `v2.0` time-decay mastery (`14-day` half-life `A`, `trend` `[-8..+8]`, engagement `M` `[0..10]`, 14d `AI_DOUBT` penalty `D` `[0..15]` excluding `AI_FOLLOW_UP`, `0.90*A + 0.10*M*10 + T - D`, cold-start/bounded rules) and `syncTopicMastery` persisting `factorBreakdown` & `lastActivityAt` across both MongoDB & `LocalStore`.
+  - **Stage 3 (`FR-16`):** Implemented rolling 2-attempt adaptive difficulty (`0.65 * latest + 0.35 * previous`), `2`-attempt recent-correct avoidance, question & `optionOrder` option shuffling with grading preservation (`assessmentService.js`), transparent fallback metadata (`fallbackApplied`, `requestedDifficulty`, `deliveredDifficulties`), and strict `correctIndex` concealment.
+  - **Stage 4 (`FR-19`):** Fixed `recommendationService.js` so multi-prerequisite DAG evaluation preserves both unmet prerequisites (`PREREQUISITE_REVIEW` first) and downstream weak/moderate targets (`REVISE_WEAK_TOPIC` / `PRACTICE_QUIZ` / `START_TOPIC`) with `evidenceSummary`, `unmetPrerequisiteIds`, and `actionTarget`; added cycle detection in `courseService.js` and `PATCH /api/courses/:courseId/topics/:topicId/prerequisites`.
+  - **Stage 6 (`FR-20`):** Implemented enrollment-verified idempotent `createRevisionReminder` using deterministic `dedupKey` (`REMINDER_COOLDOWN_HOURS = 24`), weak-quiz post-submit trigger (`assessmentService.js`), Layer 3 worker `runReminderSweep` (`ingestionWorker.js` -> `notificationService.js`), and `PATCH /api/notifications/read-all`.
+- **Frontend Stages 5 & 7 Extended In-Place (`client/src/`):**
+  - Wired structured `actionTarget` deep navigation in `App.jsx`, `Layout.jsx` (`Mark all read` + notification actions), `CourseWorkspacePage.jsx`, `CourseMaterialsPanel.jsx` (row highlighting + `materialId` read tracking), `CourseChatbot.jsx` (`suggestedPrompt` pre-fill), `QuizWorkspace.jsx` (`optionOrder` grading + adaptive metadata & fallback banner), `StudentDashboard.jsx` (expandable factor breakdown + formula tooltip + activity timeline + evidence recs), and `TeacherDashboard.jsx` (prerequisite topic selector).
+- **Stage 8 Regression & Verification Results *(Observed After Final Code Edits)*:**
+  - Fixed 2 stale fixed-count assertions in `phase3-stage3-cutover.test.js` (`99` & `422`) cleanly without deleting DB records or weakening parity checks; added [phase5-adaptive-learning.test.js](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/server/test/phase5-adaptive-learning.test.js).
+  - `node --test server/test/*.test.js` → **`PASS` (`39 / 39` passed, `0` failed, `4781.95ms`)**
+  - `node ai-assistant-tests/ai-assistant-tests/ai-assistant.test.js` → **`PASS` (`80 / 80` passed, `65.88ms`)**
+  - `npm.cmd --prefix client run build` → **`PASS` (`1.46s`, `CLIENT_SECRET_MATCHES=0`)**
+  - `LAB4_DIFF_LINES=0`, `COLLECTION_COUNT=17`, `LIVE_TTL_INDEX_COUNT=0`, Windows `MongoDB` (`27017` / `patentfind`) untouched & `Running`. Browser DOM E2E: **`NOT RUN`** (no Playwright/Cypress installed).
+
+### ECR-015: Phase 5 Implementation & Full Verification Complete (`2026-12-16`)
+- **Date:** 2026-12-16
+- **Report:** [phase-5-implementation-report.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-implementation-report.md)
+- **Next Gate:** All changes verified on branch `abhi` (uncommitted per safety instructions); ready for user review before committing/pushing.
+
+---
+
+## Phase 5 Final Audit Fixes (`2026-12-16`)
+
+- **Issue 1 Fixed (Parallel Mongo Test Cleanup Race):**
+  - Replaced global `baselineIds` `deleteMany()` sweeps with strictly run-scoped cleanup across `phase3-stage3-cutover.test.js`, `phase4-gemini-rag.test.js`, and `phase5-adaptive-learning.test.js`, and moved `phase5-adaptive-learning.test.js` Stage 8 live MongoDB integration onto an isolated course (`PH5_<suffix>`).
+  - Configured [server/package.json](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/server/package.json) `"test"` script to `node --test --test-concurrency=1 test/*.test.js` as a protective safeguard because `verifyMigrationParity()` in `phase3-stage3-cutover.test.js` inspects shared DB collections assuming no overlapping write traffic during parity checks.
+- **Issue 2 Fixed (Dead Code):** Removed unused `baselineMasteryDocs` block from `phase5-adaptive-learning.test.js`.
+- **Verification Results *(Observed After Final Code Edits)*:**
+  - `node --test server/test/*.test.js` (Parallel Run 1): **`PASS` (`39 / 39`, `0` failed, `6165.66ms`)**
+  - `node --test server/test/*.test.js` (Parallel Run 2): **`PASS` (`39 / 39`, `0` failed, `7187.86ms`)**
+  - `node --test --test-concurrency=1 server/test/*.test.js` (Sequential): **`PASS` (`39 / 39`, `0` failed, `24493.65ms`)**
+  - `node ai-assistant-tests/ai-assistant-tests/ai-assistant.test.js`: **`PASS` (`80 / 80`, `0` failed, `82.26ms`)**
+  - `npm.cmd --prefix client run build`: **`PASS` (`1588` modules, `1.87s`)**
+  - `LAB4_DIFF_LINES=0`, `COLLECTION_COUNT=17`, `LIVE_TTL_INDEX_COUNT=0`, Windows `MongoDB` (`27017` / `patentfind`) untouched & `Running`.
+
+### ECR-016: Phase 5 Post-Audit Fixes Verified & Ready for Review (`2026-12-16`)
+- **Date:** 2026-12-16
+- **Report:** [phase-5-final-audit-report.md](file:///C:/Users/SATISH/Desktop/ai%20assisted%20learning%20platform/AI-Personalized-Learning/docs/engineering/phase-5-final-audit-report.md)
+- **Next Gate:** **STOPPED** on branch `abhi` (uncommitted, `main` untouched); awaiting user instruction to commit and push.

@@ -1,5 +1,5 @@
 // client/src/pages/CourseWorkspacePage.jsx
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   MessageSquare,
@@ -17,11 +17,14 @@ import CourseMaterialsPanel from "../components/CourseMaterialsPanel";
 export default function CourseWorkspacePage({
   user,
   course,
+  externalNavigationTarget = null,
   onCourseUpdated,
 }) {
   const isTeacherOrAdmin = user.role === "Teacher" || user.role === "Admin";
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [quizTopicId, setQuizTopicId] = useState("");
+  const [quizNavTarget, setQuizNavTarget] = useState(null);
+  const [materialNavTarget, setMaterialNavTarget] = useState(null);
+  const [assistantNavTarget, setAssistantNavTarget] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   function bumpRefresh() {
@@ -29,9 +32,54 @@ export default function CourseWorkspacePage({
     if (onCourseUpdated) onCourseUpdated();
   }
 
-  function handleStartRecommendedQuiz(topicId) {
-    setQuizTopicId(topicId);
-    setActiveTab("quizzes");
+  function handleDeepNavigate(target) {
+    if (!target || !target.tab) return;
+    if (target.tab === "materials") {
+      setMaterialNavTarget({
+        materialId: target.materialId || null,
+        topicId: target.topicId || null,
+        ts: Date.now(),
+      });
+      setActiveTab("materials");
+      return;
+    }
+    if (target.tab === "assistant") {
+      setAssistantNavTarget({
+        topicId: target.topicId || null,
+        suggestedPrompt: target.suggestedPrompt || "",
+        ts: Date.now(),
+      });
+      setActiveTab("assistant");
+      return;
+    }
+    if (target.tab === "quizzes") {
+      setQuizNavTarget({
+        topicId: target.topicId || "",
+        difficulty: target.difficulty || target.recommendedDifficulty || null,
+        retryMissedOnly: Boolean(target.retryMissedOnly),
+        ts: Date.now(),
+      });
+      setActiveTab("quizzes");
+      return;
+    }
+    setActiveTab(target.tab);
+  }
+
+  useEffect(() => {
+    if (
+      externalNavigationTarget &&
+      (!externalNavigationTarget.courseId || externalNavigationTarget.courseId === course.id)
+    ) {
+      handleDeepNavigate(externalNavigationTarget);
+    }
+  }, [externalNavigationTarget, course.id]);
+
+  function handleStartRecommendedQuiz(topicIdOrTarget) {
+    if (topicIdOrTarget && typeof topicIdOrTarget === "object") {
+      handleDeepNavigate({ tab: "quizzes", ...topicIdOrTarget });
+      return;
+    }
+    handleDeepNavigate({ tab: "quizzes", topicId: topicIdOrTarget || "" });
   }
 
   return (
@@ -94,19 +142,25 @@ export default function CourseWorkspacePage({
             course={course}
             refreshKey={refreshKey}
             onNavigateTab={setActiveTab}
+            onNavigateTarget={handleDeepNavigate}
             onStartRecommendedQuiz={handleStartRecommendedQuiz}
           />
         ))}
 
       {activeTab === "assistant" && (
-        <CourseChatbot course={course} onActivityLogged={bumpRefresh} />
+        <CourseChatbot
+          course={course}
+          suggestedPrompt={assistantNavTarget}
+          onActivityLogged={bumpRefresh}
+        />
       )}
 
       {activeTab === "quizzes" && (
         <QuizWorkspace
           course={course}
           user={user}
-          initialTopicId={quizTopicId}
+          initialTopicId={quizNavTarget?.topicId || ""}
+          quizNavigation={quizNavTarget}
           onQuizCompleted={bumpRefresh}
         />
       )}
@@ -115,6 +169,8 @@ export default function CourseWorkspacePage({
         <CourseMaterialsPanel
           course={course}
           user={user}
+          highlightedMaterialId={materialNavTarget?.materialId || null}
+          highlightedTopicId={materialNavTarget?.topicId || null}
           onCourseDataChanged={bumpRefresh}
         />
       )}

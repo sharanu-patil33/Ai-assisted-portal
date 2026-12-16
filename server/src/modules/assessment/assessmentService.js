@@ -8,7 +8,8 @@ const {
   NotFoundError,
 } = require("../../models/domainErrors");
 const { assertCourseAccess } = require("../courses/courseService");
-const { computeTopicMasteryForStudent } = require("../analytics/analyticsService");
+const { computeTopicMasteryForStudent, determineAdaptiveDifficulty } = require("../analytics/analyticsService");
+const notificationService = require("../notifications/notificationService");
 
 async function submitQuizAttempt(
   { courseId, topicId = null, difficulty = "medium", answers, timeTakenSec = 0, clientAttemptId = null },
@@ -56,8 +57,27 @@ async function submitQuizAttempt(
       );
     }
 
-    const selectedIndex = Number(entry.selectedIndex);
-    const isCorrect = selectedIndex === question.correctIndex;
+    let selectedIndex = Number(entry.selectedIndex);
+    if (
+      Array.isArray(entry.optionOrder) &&
+      entry.optionOrder.length === question.options.length &&
+      Number.isInteger(selectedIndex) &&
+      selectedIndex >= 0 &&
+      selectedIndex < entry.optionOrder.length &&
+      new Set(entry.optionOrder).size === question.options.length &&
+      entry.optionOrder.every(
+        (idx) => Number.isInteger(idx) && idx >= 0 && idx < question.options.length
+      )
+    ) {
+      selectedIndex = entry.optionOrder[selectedIndex];
+    } else if (typeof entry.selectedOption === "string" && entry.selectedOption.trim()) {
+      const matchedOptIdx = question.options.findIndex((o) => o === entry.selectedOption);
+      if (matchedOptIdx !== -1) {
+        selectedIndex = matchedOptIdx;
+      }
+    }
+
+    const isCorrect = Number.isInteger(selectedIndex) && selectedIndex === question.correctIndex;
     gradedAnswers.push({
       questionId: question.id,
       snapshotStatus: "complete",
@@ -104,56 +124,108 @@ async function submitQuizAttempt(
         courseId,
         topicId: resolvedTopicId,
         type: "QUIZ_ATTEMPT",
+        difficulty,
+        correctCount,
+        totalQuestions,
         scorePercent,
         createdAt: submittedAt,
       }
     : null;
 
-  if (repos.transactions && typeof repos.transactions.submitQuizAttemptTx === "function") {
-    let masteryRecord = null;
-    if (resolvedTopicId && repos.masteryRecords) {
-      const priorMasteryList = await computeTopicMasteryForStudent(
-        course,
-        user.id,
-        {
-          attempts: {
-            listByStudentAndCourse: async (sId, cId) => [
-              ...(await repos.attempts.listByStudentAndCourse(sId, cId)),
-              attemptPayload,
-            ],
-          },
-          activities: repos.activities,
-        }
-      );
-      const topicMastery = priorMasteryList.find((m) => m.topicId === resolvedTopicId);
-      if (topicMastery) {
-        masteryRecord = {
-          courseId,
-          studentId: user.id,
-          topicId: resolvedTopicId,
-          masteryScore: topicMastery.masteryScore,
-          classification: topicMastery.classification,
-          attemptsCount: topicMastery.attemptsCount,
-          doubtCount: topicMastery.doubtCount,
-          materialReads: topicMastery.materialReads,
-          completed: topicMastery.completed,
-          formulaVersion: topicMastery.formulaVersion,
-        };
+  let masteryRecord = null;
+  if (resolvedTopicId) {
+    const computedList = await computeTopicMasteryForStudent(
+      course,
+      user.id,
+      {
+        attempts: {
+          listByStudentAndCourse: async (sId, cId) => [
+            ...(await repos.attempts.listByStudentAndCourse(sId, cId)),
+            attemptPayload,
+          ],
+        },
+        activities: repos.activities,
       }
+    );
+    const topicMastery = computedList.find((m) => m.topicId === resolvedTopicId);
+    if (topicMastery) {
+      masteryRecord = {
+        courseId,
+        studentId: user.id,
+        topicId: resolvedTopicId,
+        masteryScore: topicMastery.masteryScore,
+        classification: topicMastery.classification,
+        attemptsCount: topicMastery.attemptsCount,
+        doubtCount: topicMastery.doubtCount,
+        materialReads: topicMastery.materialReads,
+        completed: topicMastery.completed,
+        formulaVersion: topicMastery.formulaVersion,
+        factorBreakdown: topicMastery.factorBreakdown,
+        lastActivityAt: submittedAt,
+      };
     }
+  }
 
+  let savedAttempt;
+  if (repos.transactions && typeof repos.transactions.submitQuizAttemptTx === "function") {
     const txRes = await repos.transactions.submitQuizAttemptTx({
       attempt: attemptPayload,
       activity: activityPayload,
-      masteryRecord,
+      masteryRecord: repos.masteryRecords ? masteryRecord : null,
     });
-    return txRes.attempt;
+    savedAttempt = txRes.attempt;
+  } else {
+    savedAttempt = await repos.attempts.create(attemptPayload);
+    if (activityPayload) {
+      await repos.activities.create({
+        ...activityPayload,
+        attemptId: savedAttempt.id,
+      });
+    }
+    if (masteryRecord && repos.masteryRecords && typeof repos.masteryRecords.upsert === "function") {
+      await repos.masteryRecords.upsert(masteryRecord);
+    }
   }
 
-  const savedAttempt = await repos.attempts.create(attemptPayload);
-  if (activityPayload) {
-    await repos.activities.create(activityPayload);
+  // Trigger idempotent revision reminder when performance indicates weak/struggling mastery
+  if (
+    resolvedTopicId &&
+    (scorePercent < 60 || (masteryRecord && masteryRecord.classification === "weak"))
+  ) {
+    try {
+      const courseTopic = (course.units || [])
+        .flatMap((u) => u.topics || [])
+        .find((t) => (t.topicId || t.id) === resolvedTopicId);
+      const mats = repos.materials
+        ? await repos.materials.listByCourse(courseId, { includeHidden: false })
+        : [];
+      const linkedMat =
+        mats.find((m) => m.topicId === resolvedTopicId && m.status === "INDEXED") || null;
+      const nextAdaptive = await determineAdaptiveDifficulty(
+        { courseId, topicId: resolvedTopicId, studentId: user.id },
+        repos
+      );
+      await notificationService.createRevisionReminder(
+        {
+          studentId: user.id,
+          courseId,
+          courseTitle: course.code || course.title,
+          topicId: resolvedTopicId,
+          topicTitle: courseTopic ? courseTopic.title : resolvedTopicId,
+          masteryScore: masteryRecord ? masteryRecord.masteryScore : scorePercent,
+          recommendedDifficulty: nextAdaptive.difficulty,
+          materialId: linkedMat ? linkedMat.id : null,
+          reason: `Recent quiz score (${scorePercent}%) on ${
+            courseTopic ? courseTopic.title : resolvedTopicId
+          } fell below 60%. Review material and retry a ${nextAdaptive.difficulty} quiz.`,
+        },
+        repos
+      );
+    } catch (_reminderErr) {
+      // Non-fatal: committed quiz attempt must never fail because of optional reminder dispatch
+    }
   }
+
   return savedAttempt;
 }
 

@@ -534,12 +534,8 @@ test("Phase 4E Integration: Live MongoDB PPTX upload, MongoRetrievalAdapter vers
     await connectToMongo({ uri });
   }
 
-  const baselineIds = new Set();
-  for (const M of ALL_MODELS) {
-    const docs = await M.find({}, { _id: 1 }).lean().exec();
-    for (const d of docs) baselineIds.add(`${M.modelName}:${d._id}`);
-  }
-
+  const createdCourseIds = [];
+  const testStartDate = new Date();
   const suffix = new mongoose.Types.ObjectId().toHexString().slice(-6);
   const mockGeminiClient = {
     models: {
@@ -656,6 +652,7 @@ test("Phase 4E Integration: Live MongoDB PPTX upload, MongoRetrievalAdapter vers
     });
     assert.equal(courseRes.status, 201);
     const { course } = await courseRes.json();
+    createdCourseIds.push(new mongoose.Types.ObjectId(course.id));
 
     await fetch(`${baseUrl}/courses/enrol`, {
       method: "POST",
@@ -754,16 +751,23 @@ test("Phase 4E Integration: Live MongoDB PPTX upload, MongoRetrievalAdapter vers
     assert.equal(matDoc.active, false);
   } finally {
     server.close();
-    for (const M of ALL_MODELS) {
-      const docs = await M.find({}, { _id: 1 }).lean().exec();
-      const extraIds = docs
-        .filter((d) => !baselineIds.has(`${M.modelName}:${d._id}`))
-        .map((d) => d._id);
-      if (extraIds.length > 0) {
-        if (M.modelName === "MaterialVersion") {
-          await M.collection.deleteMany({ _id: { $in: extraIds } }).catch(() => {});
-        } else {
-          await M.deleteMany({ _id: { $in: extraIds } }).catch(() => {});
+    if (createdCourseIds.length > 0) {
+      const courseFilter = { courseId: { $in: createdCourseIds } };
+      for (const M of ALL_MODELS) {
+        if (M.modelName === "Course") {
+          await M.deleteMany({ _id: { $in: createdCourseIds } }).catch(() => {});
+        } else if (M.modelName === "MaterialVersion") {
+          await M.collection.deleteMany(courseFilter).catch(() => {});
+        } else if (M.modelName === "AuditLog") {
+          await M.deleteMany({
+            createdAt: { $gte: testStartDate },
+            $or: [
+              courseFilter,
+              { targetId: { $in: createdCourseIds.map((id) => String(id)) } },
+            ],
+          }).catch(() => {});
+        } else if (M.schema.path("courseId")) {
+          await M.deleteMany(courseFilter).catch(() => {});
         }
       }
     }

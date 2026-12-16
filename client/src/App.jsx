@@ -15,6 +15,7 @@ export default function App() {
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [notifications, setNotifications] = useState([]);
   const [showManageCourses, setShowManageCourses] = useState(false);
+  const [pendingNavigationTarget, setPendingNavigationTarget] = useState(null);
 
   async function loadWorkspaceData(preferredCourseId = null) {
     const [cRes, nRes] = await Promise.all([
@@ -82,6 +83,28 @@ export default function App() {
     );
   }
 
+  async function handleMarkAllNotificationsRead() {
+    await notificationsApi.markAllRead();
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }
+
+  async function handleNotificationAction(notif) {
+    if (!notif || !notif.actionTarget) return;
+    const target = notif.actionTarget;
+    if (target.courseId) {
+      setSelectedCourseId(target.courseId);
+      setShowManageCourses(false);
+    }
+    setPendingNavigationTarget({ ...target, ts: Date.now() });
+    if (!notif.read && notif.id) {
+      try {
+        await handleMarkNotificationRead(notif.id);
+      } catch (_err) {
+        // Non-blocking read sync
+      }
+    }
+  }
+
   if (booting) {
     return (
       <div style={{ padding: 48, textAlign: "center", color: "var(--text-subtle)" }}>
@@ -104,6 +127,8 @@ export default function App() {
       user={user}
       notifications={notifications}
       onMarkNotificationRead={handleMarkNotificationRead}
+      onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+      onNotificationAction={handleNotificationAction}
       onLogout={handleLogout}
     >
       <div
@@ -172,6 +197,7 @@ export default function App() {
         <CourseWorkspacePage
           user={user}
           course={activeCourse}
+          externalNavigationTarget={pendingNavigationTarget}
           onCourseUpdated={() => loadWorkspaceData(activeCourse.id)}
         />
       )}

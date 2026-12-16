@@ -7,10 +7,13 @@ const {
   NotFoundError,
 } = require("../../models/domainErrors");
 const { assertCourseAccess, findTopicInCourse } = require("../courses/courseService");
+const analyticsService = require("../analytics/analyticsService");
 const {
   sanitizeUploadFileName,
   validateFileSignature,
 } = require("../../config/adapters/fileValidation");
+
+const DEFAULT_READ_COOLDOWN_MS = Number(process.env.MATERIAL_READ_COOLDOWN_MS) || 30 * 60 * 1000;
 
 const SUPPORTED_EXTENSIONS = new Set(["PDF", "DOCX", "PPTX", "TXT"]);
 
@@ -281,19 +284,63 @@ async function setMaterialVisibility({ courseId, materialId, active }, user, rep
   return updated;
 }
 
-async function recordMaterialRead({ courseId, topicId }, user, repos) {
+async function recordMaterialRead(
+  { courseId, topicId, materialId = null, cooldownMs = DEFAULT_READ_COOLDOWN_MS },
+  user,
+  repos
+) {
   const course = await assertCourseAccess(courseId, user, repos);
   if (!topicId || !findTopicInCourse(course, topicId)) {
     throw new ValidationError("Invalid topicId for course");
   }
-  return repos.activities.create({
-    ...(repos.driver === "mongo" ? {} : { id: `act-${Date.now()}` }),
+  let resolvedMaterialId = null;
+  if (materialId) {
+    const material = await repos.materials.findById(materialId, courseId);
+    if (!material) {
+      throw new NotFoundError("Material not found in this course");
+    }
+    resolvedMaterialId = material.id;
+  }
+
+  const effectiveCooldown = Math.max(0, Number(cooldownMs) || 0);
+  if (
+    effectiveCooldown > 0 &&
+    typeof repos.activities.findRecentRead === "function"
+  ) {
+    const sinceDate = new Date(Date.now() - effectiveCooldown);
+    const recent = await repos.activities.findRecentRead({
+      studentId: user.id,
+      courseId,
+      topicId,
+      materialId: resolvedMaterialId,
+      sinceDate,
+    });
+    if (recent) {
+      return {
+        ...recent,
+        deduplicated: true,
+      };
+    }
+  }
+
+  const created = await repos.activities.create({
+    ...(repos.driver === "mongo" ? {} : { id: `act-${crypto.randomUUID()}` }),
     studentId: user.id,
     courseId,
     topicId,
+    ...(resolvedMaterialId ? { materialId: resolvedMaterialId } : {}),
     type: "MATERIAL_READ",
     createdAt: new Date().toISOString(),
   });
+
+  if (user && user.role === "Student") {
+    await analyticsService.syncTopicMastery(course, user.id, topicId, repos);
+  }
+
+  return {
+    ...created,
+    deduplicated: false,
+  };
 }
 
 module.exports = {

@@ -6,6 +6,8 @@ export default function Layout({
   user,
   notifications = [],
   onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onNotificationAction,
   onLogout,
   children,
 }) {
@@ -59,13 +61,24 @@ export default function Layout({
                   }}
                 >
                   <strong style={{ fontSize: "0.9rem" }}>Alerts & Reminders</strong>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => setShowNotifs(false)}
-                  >
-                    Close
-                  </button>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {unreadCount > 0 && onMarkAllNotificationsRead && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={onMarkAllNotificationsRead}
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => setShowNotifs(false)}
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
                 {notifications.length === 0 ? (
                   <p style={{ fontSize: "0.85rem", color: "var(--text-subtle)", margin: 0 }}>
@@ -86,16 +99,33 @@ export default function Layout({
                         <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 2 }}>
                           {n.message}
                         </div>
-                        {!n.read && (
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{ marginTop: 6 }}
-                            onClick={() => onMarkNotificationRead(n.id)}
-                          >
-                            <CheckCircle2 size={13} /> Mark read
-                          </button>
-                        )}
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                          {n.actionTarget && onNotificationAction && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => {
+                                setShowNotifs(false);
+                                onNotificationAction(n);
+                              }}
+                            >
+                              {n.actionTarget.tab === "materials"
+                                ? "Open Material"
+                                : n.actionTarget.tab === "assistant"
+                                ? "Ask AI Tutor"
+                                : "Practice Quiz"}
+                            </button>
+                          )}
+                          {!n.read && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => onMarkNotificationRead(n.id)}
+                            >
+                              <CheckCircle2 size={13} /> Mark read
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>

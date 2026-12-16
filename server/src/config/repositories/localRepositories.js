@@ -10,6 +10,12 @@ function requireCourseId(courseId, operation) {
 }
 
 function createLocalRepositories(store) {
+  if (!Array.isArray(store.data.masteryRecords)) {
+    store.data.masteryRecords = [];
+  }
+  if (!Array.isArray(store.data.recommendations)) {
+    store.data.recommendations = [];
+  }
   return {
     users: {
       findByEmail(email) {
@@ -246,20 +252,151 @@ function createLocalRepositories(store) {
       },
     },
     activities: {
-      listByStudentAndCourse(studentId, courseId) {
+      listByStudentAndCourse(
+        studentId,
+        courseId,
+        { topicId = null, type = null, since = null, limit = null, offset = 0 } = {}
+      ) {
         requireCourseId(courseId, "activities.listByStudentAndCourse");
+        const sinceMs = since ? new Date(since).getTime() : null;
+        const filtered = store.data.activities
+          .filter(
+            (a) =>
+              a.studentId === studentId &&
+              a.courseId === courseId &&
+              (!topicId || a.topicId === topicId) &&
+              (!type || a.type === type) &&
+              (!sinceMs || new Date(a.createdAt).getTime() >= sinceMs)
+          )
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const start = Math.max(0, Number(offset) || 0);
+        const lim = limit !== null && limit !== undefined ? Math.max(1, Number(limit) || 50) : null;
+        return lim !== null ? filtered.slice(start, start + lim) : filtered.slice(start);
+      },
+      countByStudentAndCourse(
+        studentId,
+        courseId,
+        { topicId = null, type = null, since = null } = {}
+      ) {
+        requireCourseId(courseId, "activities.countByStudentAndCourse");
+        const sinceMs = since ? new Date(since).getTime() : null;
         return store.data.activities.filter(
-          (a) => a.studentId === studentId && a.courseId === courseId
+          (a) =>
+            a.studentId === studentId &&
+            a.courseId === courseId &&
+            (!topicId || a.topicId === topicId) &&
+            (!type || a.type === type) &&
+            (!sinceMs || new Date(a.createdAt).getTime() >= sinceMs)
+        ).length;
+      },
+      findRecentRead({ studentId, courseId, topicId, materialId = null, sinceDate }) {
+        requireCourseId(courseId, "activities.findRecentRead");
+        const sinceMs =
+          sinceDate instanceof Date ? sinceDate.getTime() : new Date(sinceDate).getTime();
+        const matches = store.data.activities
+          .filter(
+            (a) =>
+              a.studentId === studentId &&
+              a.courseId === courseId &&
+              a.topicId === topicId &&
+              a.type === "MATERIAL_READ" &&
+              (materialId ? a.materialId === materialId : !a.materialId) &&
+              new Date(a.createdAt).getTime() >= sinceMs
+          )
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        return matches[0] || null;
+      },
+      listByCourse(courseId, { topicId = null, type = null } = {}) {
+        requireCourseId(courseId, "activities.listByCourse");
+        return store.data.activities.filter(
+          (a) =>
+            a.courseId === courseId &&
+            (!topicId || a.topicId === topicId) &&
+            (!type || a.type === type)
         );
       },
-      listByCourse(courseId) {
-        requireCourseId(courseId, "activities.listByCourse");
-        return store.data.activities.filter((a) => a.courseId === courseId);
-      },
       create(activity) {
+        requireCourseId(activity && activity.courseId, "activities.create");
         store.data.activities.push(activity);
         store.save();
         return activity;
+      },
+    },
+    masteryRecords: {
+      listByStudentAndCourse(studentId, courseId) {
+        requireCourseId(courseId, "masteryRecords.listByStudentAndCourse");
+        return store.data.masteryRecords
+          .filter((m) => m.courseId === courseId && m.studentId === studentId)
+          .sort((a, b) => String(a.topicId).localeCompare(String(b.topicId)));
+      },
+      listByCourse(courseId, { classification = null } = {}) {
+        requireCourseId(courseId, "masteryRecords.listByCourse");
+        return store.data.masteryRecords
+          .filter(
+            (m) =>
+              m.courseId === courseId &&
+              (!classification || m.classification === classification)
+          )
+          .sort((a, b) => (a.masteryScore || 0) - (b.masteryScore || 0));
+      },
+      findByTopic(courseId, studentId, topicId) {
+        requireCourseId(courseId, "masteryRecords.findByTopic");
+        return (
+          store.data.masteryRecords.find(
+            (m) => m.courseId === courseId && m.studentId === studentId && m.topicId === topicId
+          ) || null
+        );
+      },
+      upsert(record) {
+        requireCourseId(record && record.courseId, "masteryRecords.upsert");
+        const idx = store.data.masteryRecords.findIndex(
+          (m) =>
+            m.courseId === record.courseId &&
+            m.studentId === record.studentId &&
+            m.topicId === record.topicId
+        );
+        const saved = {
+          id:
+            (idx >= 0 && store.data.masteryRecords[idx].id) ||
+            record.id ||
+            `mr-${record.courseId}-${record.studentId}-${record.topicId}`,
+          ...record,
+          computedAt: record.computedAt || new Date().toISOString(),
+        };
+        if (idx >= 0) {
+          store.data.masteryRecords[idx] = { ...store.data.masteryRecords[idx], ...saved };
+        } else {
+          store.data.masteryRecords.push(saved);
+        }
+        store.save();
+        return idx >= 0 ? store.data.masteryRecords[idx] : saved;
+      },
+    },
+    recommendations: {
+      listByStudentAndCourse(studentId, courseId, { severity = null } = {}) {
+        requireCourseId(courseId, "recommendations.listByStudentAndCourse");
+        return store.data.recommendations.filter(
+          (r) =>
+            r.courseId === courseId &&
+            r.studentId === studentId &&
+            (!severity || r.severity === severity)
+        );
+      },
+      replaceForStudentAndCourse(courseId, studentId, recs = []) {
+        requireCourseId(courseId, "recommendations.replaceForStudentAndCourse");
+        store.data.recommendations = store.data.recommendations.filter(
+          (r) => !(r.courseId === courseId && r.studentId === studentId)
+        );
+        const now = new Date().toISOString();
+        const saved = (recs || []).map((rec) => ({
+          ...rec,
+          courseId,
+          studentId,
+          generatedAt: rec.generatedAt || now,
+        }));
+        store.data.recommendations.push(...saved);
+        store.save();
+        return saved;
       },
     },
     feedback: {
@@ -292,13 +429,47 @@ function createLocalRepositories(store) {
       },
     },
     notifications: {
-      listByUser(userId) {
-        return store.data.notifications.filter((n) => n.userId === userId);
+      listByUser(userId, { unreadOnly = false, limit = 50, offset = 0 } = {}) {
+        const filtered = store.data.notifications
+          .filter((n) => n.userId === userId && (!unreadOnly || !n.read))
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const start = Math.max(0, Number(offset) || 0);
+        const lim = Math.max(1, Number(limit) || 50);
+        return filtered.slice(start, start + lim);
+      },
+      findByDedupKey(dedupKey) {
+        if (!dedupKey || typeof dedupKey !== "string" || !dedupKey.trim()) return null;
+        return (
+          store.data.notifications.find(
+            (n) => typeof n.dedupKey === "string" && n.dedupKey === dedupKey.trim()
+          ) || null
+        );
       },
       create(notification) {
+        if (notification && notification.dedupKey) {
+          const dup = store.data.notifications.find(
+            (n) => n.dedupKey && n.dedupKey === notification.dedupKey.trim()
+          );
+          if (dup) {
+            const { ConflictError } = require("../../models/domainErrors");
+            throw new ConflictError("Duplicate notification dedupKey");
+          }
+        }
         store.data.notifications.push(notification);
         store.save();
         return notification;
+      },
+      createIdempotent(notification) {
+        const dedupKey =
+          notification && typeof notification.dedupKey === "string" && notification.dedupKey.trim()
+            ? notification.dedupKey.trim()
+            : null;
+        if (dedupKey) {
+          const existing = store.data.notifications.find((n) => n.dedupKey === dedupKey);
+          if (existing) return { created: false, notification: existing };
+        }
+        const created = this.create(notification);
+        return { created: true, notification: created };
       },
       markRead(notificationId, userId) {
         const n = store.data.notifications.find(
@@ -308,6 +479,17 @@ function createLocalRepositories(store) {
         n.read = true;
         store.save();
         return n;
+      },
+      markAllRead(userId) {
+        let updatedCount = 0;
+        for (const n of store.data.notifications) {
+          if (n.userId === userId && !n.read) {
+            n.read = true;
+            updatedCount += 1;
+          }
+        }
+        if (updatedCount > 0) store.save();
+        return { updatedCount };
       },
     },
     auditLogs: {

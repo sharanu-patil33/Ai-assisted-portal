@@ -4,6 +4,7 @@
 
 const crypto = require("crypto");
 const assistantService = require("./assistantService");
+const analyticsService = require("../analytics/analyticsService");
 const { assertCourseAccess } = require("../courses/courseService");
 const { ValidationError } = require("../../models/domainErrors");
 
@@ -222,9 +223,18 @@ async function askCourseAssistant(
       courseId,
       topicId: context.detectedTopicId,
       type: "AI_DOUBT",
+      interactionKind: "INITIAL_DOUBT",
       question: sanitizedQuestion,
       createdAt: new Date().toISOString(),
     });
+    if (user && user.role === "Student") {
+      await analyticsService.syncTopicMastery(
+        courseId,
+        user.id,
+        context.detectedTopicId,
+        adapters.repos
+      );
+    }
   }
 
   return {
@@ -273,6 +283,11 @@ async function followUpCourseAssistant(
 
   const history = await loadCourseHistory(courseId, user.id, adapters.repos);
 
+  const lastTopicTurn = [...history]
+    .reverse()
+    .find((turn) => turn && turn.detectedTopicId);
+  let resolvedFollowUpTopicId = lastTopicTurn ? lastTopicTurn.detectedTopicId : null;
+
   const result = await assistantService.handleFollowUpRequest(
     {
       courseId,
@@ -285,6 +300,29 @@ async function followUpCourseAssistant(
   );
 
   if (result.answered) {
+    if (!resolvedFollowUpTopicId && adapters.repos.chunks && Array.isArray(result.citations) && result.citations.length > 0) {
+      const courseChunks = await adapters.repos.chunks.listByCourse(courseId, { activeOnly: true });
+      const firstCit = result.citations[0];
+      const matched = courseChunks.find(
+        (c) => c.fileName === firstCit.fileName && c.pageNumber === firstCit.pageNumber && c.topicId
+      );
+      if (matched) resolvedFollowUpTopicId = matched.topicId;
+    }
+
+    if (resolvedFollowUpTopicId) {
+      await adapters.repos.activities.create({
+        ...(adapters.repos.driver === "mongo" ? {} : { id: `act-${crypto.randomUUID()}` }),
+        studentId: user.id,
+        courseId,
+        topicId: resolvedFollowUpTopicId,
+        type: "AI_FOLLOW_UP",
+        interactionKind: "FOLLOW_UP",
+        mode: result.mode,
+        question: sanitizedMessage || `[${result.mode}]`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
     const messageId = `msg-${Date.now()}`;
     if (adapters.repos.messages) {
       const conv = await adapters.repos.conversations.upsert(courseId, user.id, {
@@ -316,6 +354,7 @@ async function followUpCourseAssistant(
         mode: result.mode,
         inScope: true,
         answered: true,
+        detectedTopicId: resolvedFollowUpTopicId,
         citations: detailedCitations,
       });
       const updatedHistory = await loadCourseHistory(courseId, user.id, adapters.repos);
@@ -333,6 +372,7 @@ async function followUpCourseAssistant(
           id: `${messageId}-a`,
           answered: true,
           inScope: true,
+          detectedTopicId: resolvedFollowUpTopicId,
           mode: result.mode,
           example: result.example,
           citations: result.citations,

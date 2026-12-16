@@ -28,7 +28,38 @@ const activitySchema = new Schema(
     type: {
       type: String,
       required: true,
-      enum: ["MATERIAL_READ", "AI_DOUBT", "QUIZ_ATTEMPT"],
+      enum: ["MATERIAL_READ", "AI_DOUBT", "AI_FOLLOW_UP", "QUIZ_ATTEMPT"],
+    },
+    materialId: {
+      type: Schema.Types.ObjectId,
+      ref: "Material",
+      default: null,
+    },
+    attemptId: {
+      type: Schema.Types.ObjectId,
+      ref: "QuizAttempt",
+      default: null,
+    },
+    interactionKind: {
+      type: String,
+      enum: ["INITIAL_DOUBT", "FOLLOW_UP"],
+      trim: true,
+    },
+    mode: {
+      type: String,
+      trim: true,
+    },
+    difficulty: {
+      type: String,
+      trim: true,
+    },
+    correctCount: {
+      type: Number,
+      min: 0,
+    },
+    totalQuestions: {
+      type: Number,
+      min: 0,
     },
     scorePercent: {
       type: Number,
@@ -113,6 +144,14 @@ const masteryRecordSchema = new Schema(
       required: true,
       trim: true,
     },
+    factorBreakdown: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    lastActivityAt: {
+      type: Date,
+      default: null,
+    },
     computedAt: {
       type: Date,
       required: true,
@@ -178,6 +217,32 @@ const recommendationSchema = new Schema(
       ref: "Material",
       default: null,
     },
+    recommendationType: {
+      type: String,
+      trim: true,
+    },
+    targetTopicId: {
+      type: String,
+      trim: true,
+    },
+    reason: {
+      type: String,
+    },
+    priority: {
+      type: Number,
+    },
+    evidenceSummary: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    unmetPrerequisiteIds: {
+      type: [String],
+      default: [],
+    },
+    actionTarget: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
     generatedAt: {
       type: Date,
       required: true,
@@ -234,6 +299,14 @@ const notificationSchema = new Schema(
     dedupKey: {
       type: String,
       trim: true,
+    },
+    actionTarget: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    cooldownUntil: {
+      type: Date,
+      default: null,
     },
     createdAt: {
       type: Date,

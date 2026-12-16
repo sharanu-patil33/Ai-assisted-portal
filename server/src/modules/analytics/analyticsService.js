@@ -2,24 +2,55 @@
 // Layer 3: Learning Analytics, Topic Mastery, Adaptive Difficulty & Dashboards
 // (FR-16, FR-17, FR-18, FR-21, FR-22, FR-23, ADR-005)
 
+const { AuthorizationError, ValidationError } = require("../../models/domainErrors");
 const { assertCourseAccess } = require("../courses/courseService");
 
-const MASTERY_FORMULA_VERSION = "v1.0";
+const MASTERY_FORMULA_VERSION = "v2.0";
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const DEFAULT_MASTERY_CONFIG = Object.freeze({
+  halfLifeDays: Number(process.env.MASTERY_HALF_LIFE_DAYS) || 14,
+  doubtWindowDays: Number(process.env.MASTERY_DOUBT_WINDOW_DAYS) || 14,
+  quizWeight: 0.9,
+  engagementWeight: 0.1,
+  trendClampMin: -8,
+  trendClampMax: 8,
+  doubtPenaltyMax: 15,
+  perExtraDoubtPenalty: 4,
+  noAttemptMaxScore: 45,
+  noAttemptDoubtPenaltyPerItem: 5,
+  strongThreshold: 75,
+  moderateThreshold: 50,
+  completionThreshold: 60,
+});
+
+function clamp(min, max, val) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function resolveMasteryConfig(overrides = {}) {
+  return {
+    ...DEFAULT_MASTERY_CONFIG,
+    ...(overrides && typeof overrides === "object" ? overrides : {}),
+  };
+}
 
 function flattenCourseTopics(course) {
   const topics = [];
   for (const unit of course.units || []) {
     for (const topic of unit.topics || []) {
       const canonicalTopicId = topic.topicId || topic.id;
-      const canonicalPrereq =
-        (Array.isArray(topic.prerequisiteTopicIds) && topic.prerequisiteTopicIds[0]) ||
-        topic.prerequisiteTopicId ||
-        null;
+      const prereqIds = Array.isArray(topic.prerequisiteTopicIds)
+        ? topic.prerequisiteTopicIds.filter(Boolean).map(String)
+        : topic.prerequisiteTopicId
+        ? [String(topic.prerequisiteTopicId)]
+        : [];
       topics.push({
         ...topic,
         id: canonicalTopicId,
         topicId: canonicalTopicId,
-        prerequisiteTopicId: canonicalPrereq,
+        prerequisiteTopicIds: prereqIds,
+        prerequisiteTopicId: prereqIds[0] || null,
         unitId: unit.unitId || unit.id,
         unitTitle: unit.title,
       });
@@ -28,85 +59,254 @@ function flattenCourseTopics(course) {
   return topics;
 }
 
-function classifyMastery(score, attemptsCount, doubtCount) {
-  if (attemptsCount === 0 && doubtCount === 0) return "not_started";
-  if (score >= 75) return "strong";
-  if (score >= 50) return "moderate";
+function classifyMastery(score, hasActivityOrAttempts, config = DEFAULT_MASTERY_CONFIG) {
+  if (!hasActivityOrAttempts) return "not_started";
+  if (score >= config.strongThreshold) return "strong";
+  if (score >= config.moderateThreshold) return "moderate";
   return "weak";
 }
 
-async function computeTopicMasteryForStudent(course, studentId, repos) {
-  const topics = flattenCourseTopics(course);
-  const attempts = await repos.attempts.listByStudentAndCourse(studentId, course.id);
-  const activities = await repos.activities.listByStudentAndCourse(studentId, course.id);
+function computeSingleTopicMastery(topic, topicAttempts = [], topicActivities = [], options = {}) {
+  const cfg = resolveMasteryConfig(options.config);
+  const referenceMs = options.now ? new Date(options.now).getTime() : Date.now();
+  const doubtWindowCutoffMs = referenceMs - cfg.doubtWindowDays * MS_PER_DAY;
 
-  return topics.map((topic) => {
-    const topicAttempts = attempts
-      .filter((a) => a.topicId === topic.id)
-      .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
+  const sortedAttempts = [...topicAttempts].sort(
+    (a, b) => new Date(a.submittedAt) - new Date(b.submittedAt)
+  );
+  const initialDoubts = topicActivities.filter(
+    (act) => act.type === "AI_DOUBT" && act.interactionKind !== "FOLLOW_UP"
+  );
+  const recentDoubts = initialDoubts.filter((act) => {
+    const ts = new Date(act.createdAt).getTime();
+    return Number.isFinite(ts) ? ts >= doubtWindowCutoffMs : true;
+  });
+  const followUps = topicActivities.filter(
+    (act) => act.type === "AI_FOLLOW_UP" || act.interactionKind === "FOLLOW_UP"
+  );
+  const reads = topicActivities.filter((act) => act.type === "MATERIAL_READ");
 
-    const topicDoubts = activities.filter(
-      (act) => act.topicId === topic.id && act.type === "AI_DOUBT"
-    );
-    const topicReads = activities.filter(
-      (act) => act.topicId === topic.id && act.type === "MATERIAL_READ"
-    );
+  // Material engagement M normalized to [0, 10]: 1 distinct read = 5, 2+ distinct reads = 10
+  const distinctReadKeys = new Set(
+    reads.map((r) =>
+      r.materialId
+        ? `mat:${String(r.materialId)}`
+        : `day:${new Date(r.createdAt || referenceMs).toISOString().slice(0, 10)}`
+    )
+  );
+  const materialEngagement = clamp(0, 10, distinctReadKeys.size * 5);
 
-    if (topicAttempts.length === 0) {
-      // Cold-start or repeated-doubts-only handling (FR-18)
-      const baseScore = topicReads.length > 0 ? 35 : 0;
-      const doubtPenalty = Math.min(20, topicDoubts.length * 6);
-      const masteryScore = Math.max(0, baseScore - doubtPenalty);
-      const classification = classifyMastery(masteryScore, 0, topicDoubts.length);
+  const allTimestamps = [
+    ...sortedAttempts.map((a) => new Date(a.submittedAt).getTime()),
+    ...topicActivities.map((act) => new Date(act.createdAt).getTime()),
+  ].filter((ms) => Number.isFinite(ms));
+  const lastActivityAt =
+    allTimestamps.length > 0 ? new Date(Math.max(...allTimestamps)).toISOString() : null;
+
+  if (sortedAttempts.length === 0) {
+    const hasRelevantActivity =
+      reads.length > 0 || initialDoubts.length > 0 || followUps.length > 0;
+    if (!hasRelevantActivity) {
+      const factorBreakdown = {
+        quizAccuracy: 0,
+        learningTrend: 0,
+        materialEngagement: 0,
+        aiDoubtPenalty: 0,
+        masteryScore: 0,
+        masteryStatus: "not_started",
+        formulaVersion: MASTERY_FORMULA_VERSION,
+      };
       return {
         topicId: topic.id,
         topicTitle: topic.title,
         unitTitle: topic.unitTitle,
         prerequisiteTopicId: topic.prerequisiteTopicId || null,
-        masteryScore,
-        classification,
+        prerequisiteTopicIds: topic.prerequisiteTopicIds || [],
+        masteryScore: 0,
+        classification: "not_started",
         attemptsCount: 0,
         latestScore: null,
-        doubtCount: topicDoubts.length,
-        materialReads: topicReads.length,
+        doubtCount: 0,
+        followUpCount: 0,
+        materialReads: 0,
         completed: false,
+        lastActivityAt: null,
         formulaVersion: MASTERY_FORMULA_VERSION,
+        factorBreakdown,
       };
     }
 
-    // Weighted accuracy (recency + trend): newer attempts carry linearly higher weight
-    let weightedSum = 0;
-    let totalWeight = 0;
-    topicAttempts.forEach((att, idx) => {
-      const weight = idx + 1;
-      weightedSum += att.scorePercent * weight;
-      totalWeight += weight;
-    });
-    const weightedAccuracy = weightedSum / totalWeight;
-    const latest = topicAttempts[topicAttempts.length - 1];
-    const prev = topicAttempts.length > 1 ? topicAttempts[topicAttempts.length - 2] : null;
-    const trendBonus = prev ? Math.max(-8, Math.min(8, (latest.scorePercent - prev.scorePercent) * 0.2)) : 0;
-    const doubtPenalty = Math.min(18, Math.max(0, (topicDoubts.length - 1) * 5));
-
-    const masteryScore = Math.round(
-      Math.max(0, Math.min(100, weightedAccuracy + trendBonus - doubtPenalty))
+    const aiDoubtPenalty = clamp(
+      0,
+      cfg.doubtPenaltyMax,
+      recentDoubts.length * cfg.noAttemptDoubtPenaltyPerItem
     );
-    const classification = classifyMastery(masteryScore, topicAttempts.length, topicDoubts.length);
+    const engagementScore = Math.round(materialEngagement * 4.5);
+    const masteryScore = Math.round(
+      clamp(0, cfg.noAttemptMaxScore, engagementScore - aiDoubtPenalty)
+    );
+    const factorBreakdown = {
+      quizAccuracy: 0,
+      learningTrend: 0,
+      materialEngagement: Number(materialEngagement.toFixed(2)),
+      aiDoubtPenalty: Number(aiDoubtPenalty.toFixed(2)),
+      masteryScore,
+      masteryStatus: "weak",
+      formulaVersion: MASTERY_FORMULA_VERSION,
+    };
 
     return {
       topicId: topic.id,
       topicTitle: topic.title,
       unitTitle: topic.unitTitle,
       prerequisiteTopicId: topic.prerequisiteTopicId || null,
+      prerequisiteTopicIds: topic.prerequisiteTopicIds || [],
       masteryScore,
-      classification,
-      attemptsCount: topicAttempts.length,
-      latestScore: latest.scorePercent,
-      doubtCount: topicDoubts.length,
-      materialReads: topicReads.length,
-      completed: masteryScore >= 60,
+      classification: "weak",
+      attemptsCount: 0,
+      latestScore: null,
+      doubtCount: initialDoubts.length,
+      followUpCount: followUps.length,
+      materialReads: reads.length,
+      completed: false,
+      lastActivityAt,
       formulaVersion: MASTERY_FORMULA_VERSION,
+      factorBreakdown,
     };
+  }
+
+  // Time-decayed quiz accuracy A using 14-day half-life
+  let weightedSum = 0;
+  let totalWeight = 0;
+  for (const att of sortedAttempts) {
+    const score = Number.isFinite(Number(att.scorePercent)) ? Number(att.scorePercent) : 0;
+    const attMs = new Date(att.submittedAt).getTime();
+    const ageDays = Number.isFinite(attMs) ? Math.max(0, (referenceMs - attMs) / MS_PER_DAY) : 0;
+    const weight = Math.pow(0.5, ageDays / cfg.halfLifeDays);
+    weightedSum += score * weight;
+    totalWeight += weight;
+  }
+  const quizAccuracy = totalWeight > 0 ? weightedSum / totalWeight : 0;
+
+  // Learning trend T: difference between latest and previous quiz performance, clamped [-8, +8]
+  const latest = sortedAttempts[sortedAttempts.length - 1];
+  const prev = sortedAttempts.length > 1 ? sortedAttempts[sortedAttempts.length - 2] : null;
+  const learningTrend = prev
+    ? clamp(cfg.trendClampMin, cfg.trendClampMax, (latest.scorePercent - prev.scorePercent) * 0.2)
+    : 0;
+
+  // AI Doubt Penalty D over 14-day window (AI_FOLLOW_UP excluded)
+  const aiDoubtPenalty = clamp(
+    0,
+    cfg.doubtPenaltyMax,
+    Math.max(0, recentDoubts.length - 1) * cfg.perExtraDoubtPenalty
+  );
+
+  const rawMastery =
+    cfg.quizWeight * quizAccuracy +
+    cfg.engagementWeight * materialEngagement * 10 +
+    learningTrend -
+    aiDoubtPenalty;
+  const masteryScore = Math.round(clamp(0, 100, rawMastery));
+  const classification = classifyMastery(masteryScore, true, cfg);
+  const completed = masteryScore >= cfg.completionThreshold && sortedAttempts.length >= 1;
+
+  const factorBreakdown = {
+    quizAccuracy: Number(quizAccuracy.toFixed(2)),
+    learningTrend: Number(learningTrend.toFixed(2)),
+    materialEngagement: Number(materialEngagement.toFixed(2)),
+    aiDoubtPenalty: Number(aiDoubtPenalty.toFixed(2)),
+    masteryScore,
+    masteryStatus: classification,
+    formulaVersion: MASTERY_FORMULA_VERSION,
+  };
+
+  return {
+    topicId: topic.id,
+    topicTitle: topic.title,
+    unitTitle: topic.unitTitle,
+    prerequisiteTopicId: topic.prerequisiteTopicId || null,
+    prerequisiteTopicIds: topic.prerequisiteTopicIds || [],
+    masteryScore,
+    classification,
+    attemptsCount: sortedAttempts.length,
+    latestScore: latest.scorePercent,
+    doubtCount: initialDoubts.length,
+    followUpCount: followUps.length,
+    materialReads: reads.length,
+    completed,
+    lastActivityAt,
+    formulaVersion: MASTERY_FORMULA_VERSION,
+    factorBreakdown,
+  };
+}
+
+async function computeTopicMasteryForStudent(course, studentId, repos, options = {}) {
+  const topics = flattenCourseTopics(course);
+  const attempts = await repos.attempts.listByStudentAndCourse(studentId, course.id);
+  const activities = await repos.activities.listByStudentAndCourse(studentId, course.id);
+
+  return topics.map((topic) =>
+    computeSingleTopicMastery(
+      topic,
+      attempts.filter((a) => a.topicId === topic.id),
+      activities.filter((act) => act.topicId === topic.id),
+      options
+    )
+  );
+}
+
+async function syncTopicMastery(courseOrId, studentId, topicId, repos, options = {}) {
+  if (!topicId || !repos || !repos.masteryRecords) return null;
+  const course =
+    typeof courseOrId === "string"
+      ? await repos.courses.findById(courseOrId)
+      : courseOrId;
+  if (!course) return null;
+
+  const list = await computeTopicMasteryForStudent(course, studentId, repos, options);
+  const record = list.find((m) => m.topicId === topicId);
+  if (!record) return null;
+
+  const existing =
+    typeof repos.masteryRecords.findByTopic === "function"
+      ? await repos.masteryRecords.findByTopic(course.id, studentId, topicId)
+      : null;
+
+  const existingFb = existing && existing.factorBreakdown ? existing.factorBreakdown : null;
+  const unchanged =
+    existing &&
+    existing.masteryScore === record.masteryScore &&
+    existing.classification === record.classification &&
+    existing.attemptsCount === record.attemptsCount &&
+    existing.doubtCount === record.doubtCount &&
+    existing.materialReads === record.materialReads &&
+    Boolean(existing.completed) === Boolean(record.completed) &&
+    existing.formulaVersion === record.formulaVersion &&
+    String(existing.lastActivityAt || "") === String(record.lastActivityAt || "") &&
+    existingFb &&
+    existingFb.quizAccuracy === record.factorBreakdown.quizAccuracy &&
+    existingFb.learningTrend === record.factorBreakdown.learningTrend &&
+    existingFb.materialEngagement === record.factorBreakdown.materialEngagement &&
+    existingFb.aiDoubtPenalty === record.factorBreakdown.aiDoubtPenalty;
+
+  if (unchanged) {
+    return existing;
+  }
+
+  return repos.masteryRecords.upsert({
+    courseId: course.id,
+    studentId,
+    topicId,
+    masteryScore: record.masteryScore,
+    classification: record.classification,
+    attemptsCount: record.attemptsCount,
+    doubtCount: record.doubtCount,
+    materialReads: record.materialReads,
+    completed: record.completed,
+    formulaVersion: record.formulaVersion,
+    factorBreakdown: record.factorBreakdown,
+    lastActivityAt: record.lastActivityAt,
   });
 }
 
@@ -117,25 +317,97 @@ async function determineAdaptiveDifficulty({ courseId, topicId, studentId }, rep
     .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
 
   if (attempts.length === 0) {
-    return { difficulty: "easy", reason: "No prior attempts on this topic; starting with foundational difficulty." };
+    return {
+      difficulty: "easy",
+      adaptiveScore: 0,
+      windowSize: 0,
+      basedOnAttemptIds: [],
+      reason: "No prior attempts on this topic; starting with foundational difficulty (0%).",
+    };
   }
 
   const latest = attempts[attempts.length - 1];
-  if (latest.scorePercent >= 80) {
+  const previous = attempts.length >= 2 ? attempts[attempts.length - 2] : null;
+  const adaptiveScore = previous
+    ? Math.round((0.65 * Number(latest.scorePercent) + 0.35 * Number(previous.scorePercent)) * 100) / 100
+    : Number(latest.scorePercent);
+  const basedOnAttemptIds = previous ? [previous.id, latest.id] : [latest.id];
+
+  if (adaptiveScore >= 80) {
     return {
       difficulty: "hard",
-      reason: `Strong recent score (${latest.scorePercent}%). Stepping up to challenging questions.`,
+      adaptiveScore,
+      windowSize: basedOnAttemptIds.length,
+      basedOnAttemptIds,
+      reason: `Rolling performance (${adaptiveScore}%) across last ${basedOnAttemptIds.length} attempt(s) meets >= 80%; advancing to hard questions.`,
     };
   }
-  if (latest.scorePercent >= 55) {
+  if (adaptiveScore >= 50) {
     return {
       difficulty: "medium",
-      reason: `Moderate recent score (${latest.scorePercent}%). Maintaining intermediate difficulty.`,
+      adaptiveScore,
+      windowSize: basedOnAttemptIds.length,
+      basedOnAttemptIds,
+      reason: `Rolling performance (${adaptiveScore}%) across last ${basedOnAttemptIds.length} attempt(s) is in 50-79%; selecting medium difficulty.`,
     };
   }
   return {
     difficulty: "easy",
-    reason: `Recent score (${latest.scorePercent}%) indicates foundational gaps. Adjusting to easy difficulty.`,
+    adaptiveScore,
+    windowSize: basedOnAttemptIds.length,
+    basedOnAttemptIds,
+    reason: `Rolling performance (${adaptiveScore}%) across last ${basedOnAttemptIds.length} attempt(s) is below 50%; assigning easy difficulty.`,
+  };
+}
+
+const ALLOWED_ACTIVITY_TYPES = new Set([
+  "MATERIAL_READ",
+  "AI_DOUBT",
+  "AI_FOLLOW_UP",
+  "QUIZ_ATTEMPT",
+]);
+
+async function listStudentActivities(
+  courseId,
+  { topicId = null, type = null, limit = 25, offset = 0, studentId = null } = {},
+  user,
+  repos
+) {
+  await assertCourseAccess(courseId, user, repos);
+  if (studentId && studentId !== user.id) {
+    throw new AuthorizationError("Students can only access their own learning activity records");
+  }
+  if (type && !ALLOWED_ACTIVITY_TYPES.has(String(type))) {
+    throw new ValidationError(
+      "type must be MATERIAL_READ, AI_DOUBT, AI_FOLLOW_UP, or QUIZ_ATTEMPT"
+    );
+  }
+  const safeLimit = Math.min(Math.max(Number(limit) || 25, 1), 100);
+  const safeOffset = Math.max(Number(offset) || 0, 0);
+  const filter = {
+    topicId: topicId ? String(topicId) : null,
+    type: type ? String(type) : null,
+    limit: safeLimit,
+    offset: safeOffset,
+  };
+
+  const activities = await repos.activities.listByStudentAndCourse(user.id, courseId, filter);
+  const total =
+    typeof repos.activities.countByStudentAndCourse === "function"
+      ? await repos.activities.countByStudentAndCourse(user.id, courseId, {
+          topicId: filter.topicId,
+          type: filter.type,
+        })
+      : activities.length;
+
+  return {
+    activities,
+    pagination: {
+      total,
+      limit: safeLimit,
+      offset: safeOffset,
+      hasMore: safeOffset + activities.length < total,
+    },
   };
 }
 
@@ -314,8 +586,14 @@ function buildTeacherCsvExport(dashboard) {
 }
 
 module.exports = {
+  MASTERY_FORMULA_VERSION,
+  DEFAULT_MASTERY_CONFIG,
+  flattenCourseTopics,
+  computeSingleTopicMastery,
   computeTopicMasteryForStudent,
+  syncTopicMastery,
   determineAdaptiveDifficulty,
+  listStudentActivities,
   getStudentDashboard,
   getTeacherDashboard,
   buildTeacherCsvExport,

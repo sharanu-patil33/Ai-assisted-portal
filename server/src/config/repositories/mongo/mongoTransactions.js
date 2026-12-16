@@ -130,8 +130,11 @@ function createMongoTransactionWorkflows(repos, txOptions = {}) {
       return runInTransaction(
         async (session) => {
           const savedAttempt = await repos.attempts.create(attempt, { session });
-          const savedActivity = activity
-            ? await repos.activities.create(activity, { session })
+          const enrichedActivity = activity
+            ? { ...activity, attemptId: savedAttempt.id }
+            : null;
+          const savedActivity = enrichedActivity
+            ? await repos.activities.create(enrichedActivity, { session })
             : null;
           const savedMastery = masteryRecord
             ? await repos.masteryRecords.upsert(masteryRecord, { session })

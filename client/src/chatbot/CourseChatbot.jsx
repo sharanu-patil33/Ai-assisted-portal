@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { assistantApi, feedbackApi } from "../services/platformService";
 
-export default function CourseChatbot({ course, onActivityLogged }) {
+export default function CourseChatbot({ course, suggestedPrompt = null, onActivityLogged }) {
   const [history, setHistory] = useState([]);
   const [question, setQuestion] = useState("");
   const [explanationLevel, setExplanationLevel] = useState("standard");
@@ -36,6 +36,12 @@ export default function CourseChatbot({ course, onActivityLogged }) {
       setError(err.message);
     }
   }
+
+  useEffect(() => {
+    if (suggestedPrompt && suggestedPrompt.suggestedPrompt) {
+      setQuestion(suggestedPrompt.suggestedPrompt);
+    }
+  }, [suggestedPrompt]);
 
   useEffect(() => {
     setError("");
@@ -78,6 +84,7 @@ export default function CourseChatbot({ course, onActivityLogged }) {
       if (res.answered) {
         setHistory(res.history || []);
         if (mode === "follow_up") setFollowUpText("");
+        if (onActivityLogged) onActivityLogged();
       } else {
         setError(res.reason || "Follow-up could not be answered from course material.");
       }

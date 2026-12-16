@@ -2,6 +2,7 @@
 // Background Worker Entry Point (ADR-001, ADR-002, SG-17): Calls Layer 3 ingestionOrchestrator ONLY!
 
 const ingestionOrchestrator = require("../modules/ingestion/ingestionOrchestrator");
+const notificationService = require("../modules/notifications/notificationService");
 
 async function processIngestionJob(jobId, adapters, options = {}) {
   try {
@@ -37,8 +38,18 @@ function recoverStaleJobs(adapters, staleTimeoutMs = 120000) {
   return ingestionOrchestrator.recoverStaleProcessingJobs(adapters, staleTimeoutMs);
 }
 
+async function runReminderSweep(adapters, options = {}) {
+  try {
+    return await notificationService.runRevisionReminderSweep(adapters, options);
+  } catch (err) {
+    console.error("[Worker] Revision reminder sweep failed:", err);
+    throw err;
+  }
+}
+
 module.exports = {
   processIngestionJob,
   enqueueIngestionJob,
   recoverStaleJobs,
+  runReminderSweep,
 };

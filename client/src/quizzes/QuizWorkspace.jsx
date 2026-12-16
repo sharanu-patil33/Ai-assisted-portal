@@ -23,6 +23,7 @@ export default function QuizWorkspace({
   course,
   user,
   initialTopicId = "",
+  quizNavigation = null,
   onQuizCompleted,
 }) {
   const isTeacherOrAdmin = user.role === "Teacher" || user.role === "Admin";
@@ -39,6 +40,7 @@ export default function QuizWorkspace({
   const [quizQuestions, setQuizQuestions] = useState([]);
   const [quizDifficulty, setQuizDifficulty] = useState("");
   const [adaptiveReason, setAdaptiveReason] = useState("");
+  const [quizMeta, setQuizMeta] = useState(null);
   const [answers, setAnswers] = useState({});
   const [retryMissedOnly, setRetryMissedOnly] = useState(false);
   const [quizStartTs, setQuizStartTs] = useState(null);
@@ -66,7 +68,11 @@ export default function QuizWorkspace({
     } else if (topics[0]?.id) {
       setSelectedTopicId(topics[0].id);
     }
+    if (quizNavigation && quizNavigation.retryMissedOnly !== undefined) {
+      setRetryMissedOnly(Boolean(quizNavigation.retryMissedOnly));
+    }
     setQuizQuestions([]);
+    setQuizMeta(null);
     setAttemptResult(null);
     setError("");
     setNotice("");
@@ -75,7 +81,7 @@ export default function QuizWorkspace({
     } else {
       loadStudentAttempts();
     }
-  }, [course.id, initialTopicId]);
+  }, [course.id, initialTopicId, quizNavigation?.ts]);
 
   async function loadStudentAttempts() {
     try {
@@ -124,6 +130,15 @@ export default function QuizWorkspace({
       setQuizQuestions(res.questions);
       setQuizDifficulty(res.difficulty);
       setAdaptiveReason(res.adaptiveReason);
+      setQuizMeta({
+        requestedDifficulty: res.requestedDifficulty || res.difficulty,
+        actualDifficulty: res.actualDifficulty || res.difficulty,
+        deliveredDifficulties: res.deliveredDifficulties || [res.difficulty],
+        fallbackApplied: Boolean(res.fallbackApplied),
+        fallbackReason: res.fallbackReason || null,
+        adaptiveScore: res.adaptiveScore,
+        adaptiveWindowSize: res.adaptiveWindowSize || 0,
+      });
       setQuizStartTs(Date.now());
     } catch (err) {
       setError(err.message);
@@ -138,6 +153,10 @@ export default function QuizWorkspace({
     const formatted = quizQuestions.map((q) => ({
       questionId: q.id,
       selectedIndex: answers[q.id] ?? -1,
+      ...(Array.isArray(q.optionOrder) ? { optionOrder: q.optionOrder } : {}),
+      ...(answers[q.id] !== undefined && q.options[answers[q.id]] !== undefined
+        ? { selectedOption: q.options[answers[q.id]] }
+        : {}),
     }));
     const timeTakenSec = quizStartTs ? Math.round((Date.now() - quizStartTs) / 1000) : 0;
 
@@ -277,12 +296,25 @@ export default function QuizWorkspace({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
               <div>
                 <span className="badge badge-blue">Difficulty: {quizDifficulty.toUpperCase()}</span>
+                {quizMeta && quizMeta.adaptiveWindowSize > 0 && quizMeta.adaptiveScore !== null && (
+                  <span className="badge badge-navy" style={{ marginLeft: 6 }}>
+                    Rolling Score: {quizMeta.adaptiveScore}% ({quizMeta.adaptiveWindowSize} attempt
+                    {quizMeta.adaptiveWindowSize > 1 ? "s" : ""})
+                  </span>
+                )}
                 <span style={{ marginLeft: 10, fontSize: "0.82rem", color: "var(--text-subtle)" }}>
                   {adaptiveReason}
                 </span>
               </div>
               <span className="badge badge-navy">{quizQuestions.length} Questions</span>
             </div>
+            {quizMeta && quizMeta.fallbackApplied && (
+              <div className="alert alert-warning" style={{ marginBottom: 12, fontSize: "0.82rem" }}>
+                <strong>Difficulty Fallback Notice:</strong> {quizMeta.fallbackReason}{" "}
+                (Requested: {quizMeta.requestedDifficulty}; Delivered:{" "}
+                {(quizMeta.deliveredDifficulties || []).join(", ")})
+              </div>
+            )}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {quizQuestions.map((q, idx) => (

@@ -25,7 +25,7 @@ class ActivityRepository {
   async listByStudentAndCourse(
     studentId,
     courseId,
-    { topicId = null, type = null, limit, offset } = {},
+    { topicId = null, type = null, since = null, limit, offset } = {},
     options = {}
   ) {
     requireCourseId(courseId, "activities.listByStudentAndCourse");
@@ -37,6 +37,7 @@ class ActivityRepository {
       const query = { courseId: courseOid, studentId: studentOid };
       if (topicId) query.topicId = String(topicId);
       if (type) query.type = String(type);
+      if (since) query.createdAt = { $gte: new Date(since) };
 
       const page = resolvePagination({ limit, offset });
       let q = Activity.find(query).sort({ createdAt: -1 });
@@ -47,6 +48,63 @@ class ActivityRepository {
       return docs.map((d) => toPlainDto(d));
     } catch (err) {
       throw mapMongoError(err, "activities.listByStudentAndCourse");
+    }
+  }
+
+  async countByStudentAndCourse(
+    studentId,
+    courseId,
+    { topicId = null, type = null, since = null } = {},
+    options = {}
+  ) {
+    requireCourseId(courseId, "activities.countByStudentAndCourse");
+    ensureMongoConnected("activities.countByStudentAndCourse");
+    const studentOid = toQueryObjectId(studentId);
+    const courseOid = toQueryObjectId(courseId);
+    if (!studentOid || !courseOid) return 0;
+    try {
+      const query = { courseId: courseOid, studentId: studentOid };
+      if (topicId) query.topicId = String(topicId);
+      if (type) query.type = String(type);
+      if (since) query.createdAt = { $gte: new Date(since) };
+      let q = Activity.countDocuments(query);
+      if (options.session) q = q.session(options.session);
+      return await q.exec();
+    } catch (err) {
+      throw mapMongoError(err, "activities.countByStudentAndCourse");
+    }
+  }
+
+  async findRecentRead(
+    { studentId, courseId, topicId, materialId = null, sinceDate },
+    options = {}
+  ) {
+    requireCourseId(courseId, "activities.findRecentRead");
+    ensureMongoConnected("activities.findRecentRead");
+    const studentOid = toQueryObjectId(studentId);
+    const courseOid = toQueryObjectId(courseId);
+    if (!studentOid || !courseOid || !topicId) return null;
+    try {
+      const query = {
+        courseId: courseOid,
+        studentId: studentOid,
+        topicId: String(topicId),
+        type: "MATERIAL_READ",
+        createdAt: { $gte: sinceDate instanceof Date ? sinceDate : new Date(sinceDate) },
+      };
+      if (materialId) {
+        const matOid = toQueryObjectId(materialId);
+        if (!matOid) return null;
+        query.materialId = matOid;
+      } else {
+        query.materialId = null;
+      }
+      let q = Activity.findOne(query).sort({ createdAt: -1 });
+      if (options.session) q = q.session(options.session);
+      const doc = await q.lean().exec();
+      return toPlainDto(doc);
+    } catch (err) {
+      throw mapMongoError(err, "activities.findRecentRead");
     }
   }
 
@@ -81,6 +139,21 @@ class ActivityRepository {
         courseId: toObjectId(activity.courseId, "courseId"),
         topicId: activity.topicId,
         type: activity.type,
+        ...(activity.materialId
+          ? { materialId: toObjectId(activity.materialId, "materialId") }
+          : {}),
+        ...(activity.attemptId
+          ? { attemptId: toObjectId(activity.attemptId, "attemptId") }
+          : {}),
+        ...(activity.interactionKind ? { interactionKind: activity.interactionKind } : {}),
+        ...(activity.mode ? { mode: activity.mode } : {}),
+        ...(activity.difficulty ? { difficulty: activity.difficulty } : {}),
+        ...(activity.correctCount !== undefined
+          ? { correctCount: Number(activity.correctCount) }
+          : {}),
+        ...(activity.totalQuestions !== undefined
+          ? { totalQuestions: Number(activity.totalQuestions) }
+          : {}),
         ...(activity.scorePercent !== undefined
           ? { scorePercent: Number(activity.scorePercent) }
           : {}),
@@ -172,7 +245,13 @@ class MasteryRecordRepository {
         doubtCount: Number(record.doubtCount || 0),
         materialReads: Number(record.materialReads || 0),
         completed: Boolean(record.completed),
-        formulaVersion: record.formulaVersion || "v1.0",
+        formulaVersion: record.formulaVersion || "v2.0",
+        ...(record.factorBreakdown !== undefined
+          ? { factorBreakdown: record.factorBreakdown }
+          : {}),
+        ...(record.lastActivityAt
+          ? { lastActivityAt: new Date(record.lastActivityAt) }
+          : {}),
         computedAt: record.computedAt ? new Date(record.computedAt) : new Date(),
       };
       const updated = await MasteryRecord.findOneAndUpdate(
@@ -245,6 +324,25 @@ class RecommendationRepository {
         materialId: recommendation.materialId
           ? toObjectId(recommendation.materialId, "materialId")
           : null,
+        ...(recommendation.recommendationType
+          ? { recommendationType: recommendation.recommendationType }
+          : {}),
+        ...(recommendation.targetTopicId
+          ? { targetTopicId: recommendation.targetTopicId }
+          : {}),
+        ...(recommendation.reason ? { reason: recommendation.reason } : {}),
+        ...(recommendation.priority !== undefined
+          ? { priority: Number(recommendation.priority) }
+          : {}),
+        ...(recommendation.evidenceSummary !== undefined
+          ? { evidenceSummary: recommendation.evidenceSummary }
+          : {}),
+        ...(Array.isArray(recommendation.unmetPrerequisiteIds)
+          ? { unmetPrerequisiteIds: recommendation.unmetPrerequisiteIds }
+          : {}),
+        ...(recommendation.actionTarget !== undefined
+          ? { actionTarget: recommendation.actionTarget }
+          : {}),
         generatedAt: recommendation.generatedAt
           ? new Date(recommendation.generatedAt)
           : new Date(),
@@ -279,6 +377,15 @@ class RecommendationRepository {
         prerequisiteWarning: rec.prerequisiteWarning ?? null,
         message: rec.message,
         materialId: rec.materialId ? toObjectId(rec.materialId, "materialId") : null,
+        ...(rec.recommendationType ? { recommendationType: rec.recommendationType } : {}),
+        ...(rec.targetTopicId ? { targetTopicId: rec.targetTopicId } : {}),
+        ...(rec.reason ? { reason: rec.reason } : {}),
+        ...(rec.priority !== undefined ? { priority: Number(rec.priority) } : {}),
+        ...(rec.evidenceSummary !== undefined ? { evidenceSummary: rec.evidenceSummary } : {}),
+        ...(Array.isArray(rec.unmetPrerequisiteIds)
+          ? { unmetPrerequisiteIds: rec.unmetPrerequisiteIds }
+          : {}),
+        ...(rec.actionTarget !== undefined ? { actionTarget: rec.actionTarget } : {}),
         generatedAt: rec.generatedAt ? new Date(rec.generatedAt) : new Date(),
       }));
       const inserted = await Recommendation.insertMany(
@@ -312,6 +419,19 @@ class NotificationRepository {
     }
   }
 
+  async findByDedupKey(dedupKey, options = {}) {
+    ensureMongoConnected("notifications.findByDedupKey");
+    if (!dedupKey || typeof dedupKey !== "string" || !dedupKey.trim()) return null;
+    try {
+      let q = Notification.findOne({ dedupKey: dedupKey.trim() });
+      if (options.session) q = q.session(options.session);
+      const doc = await q.lean().exec();
+      return toPlainDto(doc);
+    } catch (err) {
+      throw mapMongoError(err, "notifications.findByDedupKey");
+    }
+  }
+
   async create(notification, options = {}) {
     ensureMongoConnected("notifications.create");
     requireCourseId(notification && notification.courseId, "notifications.create");
@@ -328,12 +448,43 @@ class NotificationRepository {
         ...(typeof notification.dedupKey === "string" && notification.dedupKey.trim()
           ? { dedupKey: notification.dedupKey.trim() }
           : {}),
+        ...(notification.actionTarget !== undefined
+          ? { actionTarget: notification.actionTarget }
+          : {}),
+        ...(notification.cooldownUntil
+          ? { cooldownUntil: new Date(notification.cooldownUntil) }
+          : {}),
         ...(notification.createdAt ? { createdAt: new Date(notification.createdAt) } : {}),
       };
       const [created] = await Notification.create([payload], buildSessionOption(options));
       return toPlainDto(created);
     } catch (err) {
       throw mapMongoError(err, "notifications.create");
+    }
+  }
+
+  async createIdempotent(notification, options = {}) {
+    ensureMongoConnected("notifications.createIdempotent");
+    requireCourseId(notification && notification.courseId, "notifications.createIdempotent");
+    const dedupKey =
+      typeof notification.dedupKey === "string" && notification.dedupKey.trim()
+        ? notification.dedupKey.trim()
+        : null;
+    if (dedupKey) {
+      const existing = await this.findByDedupKey(dedupKey, options);
+      if (existing) {
+        return { created: false, notification: existing };
+      }
+    }
+    try {
+      const created = await this.create(notification, options);
+      return { created: true, notification: created };
+    } catch (err) {
+      if (dedupKey && (err.statusCode === 409 || err.code === "CONFLICT")) {
+        const existing = await this.findByDedupKey(dedupKey, options);
+        if (existing) return { created: false, notification: existing };
+      }
+      throw err;
     }
   }
 
@@ -353,6 +504,22 @@ class NotificationRepository {
       return toPlainDto(updated);
     } catch (err) {
       throw mapMongoError(err, "notifications.markRead");
+    }
+  }
+
+  async markAllRead(userId, options = {}) {
+    ensureMongoConnected("notifications.markAllRead");
+    const userOid = toQueryObjectId(userId);
+    if (!userOid) return { updatedCount: 0 };
+    try {
+      const res = await Notification.updateMany(
+        { userId: userOid, read: false },
+        { $set: { read: true } },
+        buildSessionOption(options)
+      ).exec();
+      return { updatedCount: Number(res.modifiedCount || 0) };
+    } catch (err) {
+      throw mapMongoError(err, "notifications.markAllRead");
     }
   }
 }

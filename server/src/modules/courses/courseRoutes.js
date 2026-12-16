@@ -56,6 +56,21 @@ function createCourseRoutes(adapters, authMiddleware) {
     })
   );
 
+  router.patch(
+    "/:courseId/topics/:topicId/prerequisites",
+    authMiddleware.requireRole("Teacher", "Admin"),
+    asyncHandler(async (req, res) => {
+      const result = await courseService.updateTopicPrerequisites(
+        req.params.courseId,
+        req.params.topicId,
+        req.body || {},
+        req.user,
+        adapters.repos
+      );
+      res.json(result);
+    })
+  );
+
   router.post(
     "/enrol",
     authMiddleware.requireRole("Student"),
