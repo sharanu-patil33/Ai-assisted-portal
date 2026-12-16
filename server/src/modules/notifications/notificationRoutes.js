@@ -3,38 +3,36 @@
 
 const express = require("express");
 const notificationService = require("./notificationService");
+const { asyncHandler } = require("../../middleware/asyncHandler");
 
 function createNotificationRoutes(adapters, authMiddleware) {
   const router = express.Router();
   router.use(authMiddleware.authenticate);
 
-  router.get("/", (req, res, next) => {
-    try {
-      const notifications = notificationService.listNotificationsForUser(
+  router.get(
+    "/",
+    asyncHandler(async (req, res) => {
+      const notifications = await notificationService.listNotificationsForUser(
         req.user,
         adapters.repos
       );
       res.json({ notifications });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  router.patch("/:notificationId/read", (req, res, next) => {
-    try {
-      const notification = notificationService.markAsRead(
+  router.patch(
+    "/:notificationId/read",
+    asyncHandler(async (req, res) => {
+      const notification = await notificationService.markAsRead(
         req.params.notificationId,
         req.user,
         adapters.repos
       );
       res.json({ notification });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
   return router;
 }
 
 module.exports = { createNotificationRoutes };
-

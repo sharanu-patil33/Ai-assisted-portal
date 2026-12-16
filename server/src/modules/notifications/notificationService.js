@@ -3,23 +3,27 @@
 
 const { NotFoundError } = require("../../models/domainErrors");
 
-function listNotificationsForUser(user, repos) {
-  return repos.notifications
-    .listByUser(user.id)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+async function listNotificationsForUser(user, repos) {
+  const items = await repos.notifications.listByUser(user.id);
+  return [...items].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
-function markAsRead(notificationId, user, repos) {
-  const updated = repos.notifications.markRead(notificationId, user.id);
+async function markAsRead(notificationId, user, repos) {
+  const updated = await repos.notifications.markRead(notificationId, user.id);
   if (!updated) {
     throw new NotFoundError("Notification not found");
   }
   return updated;
 }
 
-function createNotification({ userId, courseId, type = "REVISION_REMINDER", title, message }, repos) {
-  const item = {
-    id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+async function createNotification(
+  { userId, courseId, type = "REVISION_REMINDER", title, message },
+  repos
+) {
+  return repos.notifications.create({
+    ...(repos.driver === "mongo"
+      ? {}
+      : { id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}` }),
     userId,
     courseId,
     type,
@@ -27,9 +31,7 @@ function createNotification({ userId, courseId, type = "REVISION_REMINDER", titl
     message,
     read: false,
     createdAt: new Date().toISOString(),
-  };
-  repos.notifications.create(item);
-  return item;
+  });
 }
 
 module.exports = {

@@ -3,87 +3,73 @@
 
 const express = require("express");
 const courseService = require("./courseService");
+const { asyncHandler } = require("../../middleware/asyncHandler");
 
 function createCourseRoutes(adapters, authMiddleware) {
   const router = express.Router();
   router.use(authMiddleware.authenticate);
 
-  router.get("/", (req, res, next) => {
-    try {
-      const courses = courseService.listCoursesForUser(req.user, adapters.repos);
+  router.get(
+    "/",
+    asyncHandler(async (req, res) => {
+      const courses = await courseService.listCoursesForUser(req.user, adapters.repos);
       res.json({ courses });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  router.get("/:courseId", (req, res, next) => {
-    try {
-      const course = courseService.getCourseById(
+  router.get(
+    "/:courseId",
+    asyncHandler(async (req, res) => {
+      const course = await courseService.getCourseById(
         req.params.courseId,
         req.user,
         adapters.repos
       );
       res.json({ course });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
   router.post(
     "/",
     authMiddleware.requireRole("Teacher", "Admin"),
-    (req, res, next) => {
-      try {
-        const course = courseService.createCourse(
-          req.body || {},
-          req.user,
-          adapters.repos
-        );
-        res.status(201).json({ course });
-      } catch (err) {
-        next(err);
-      }
-    }
+    asyncHandler(async (req, res) => {
+      const course = await courseService.createCourse(
+        req.body || {},
+        req.user,
+        adapters.repos
+      );
+      res.status(201).json({ course });
+    })
   );
 
   router.post(
     "/:courseId/topics",
     authMiddleware.requireRole("Teacher", "Admin"),
-    (req, res, next) => {
-      try {
-        const result = courseService.addTopicToCourse(
-          req.params.courseId,
-          req.body || {},
-          req.user,
-          adapters.repos
-        );
-        res.status(201).json(result);
-      } catch (err) {
-        next(err);
-      }
-    }
+    asyncHandler(async (req, res) => {
+      const result = await courseService.addTopicToCourse(
+        req.params.courseId,
+        req.body || {},
+        req.user,
+        adapters.repos
+      );
+      res.status(201).json(result);
+    })
   );
 
   router.post(
     "/enrol",
     authMiddleware.requireRole("Student"),
-    (req, res, next) => {
-      try {
-        const result = courseService.enrolStudent(
-          req.body || {},
-          req.user,
-          adapters.repos
-        );
-        res.status(result.alreadyEnrolled ? 200 : 201).json(result);
-      } catch (err) {
-        next(err);
-      }
-    }
+    asyncHandler(async (req, res) => {
+      const result = await courseService.enrolStudent(
+        req.body || {},
+        req.user,
+        adapters.repos
+      );
+      res.status(result.alreadyEnrolled ? 200 : 201).json(result);
+    })
   );
 
   return router;
 }
 
 module.exports = { createCourseRoutes };
-

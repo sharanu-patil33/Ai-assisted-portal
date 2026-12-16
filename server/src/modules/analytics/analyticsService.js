@@ -10,9 +10,17 @@ function flattenCourseTopics(course) {
   const topics = [];
   for (const unit of course.units || []) {
     for (const topic of unit.topics || []) {
+      const canonicalTopicId = topic.topicId || topic.id;
+      const canonicalPrereq =
+        (Array.isArray(topic.prerequisiteTopicIds) && topic.prerequisiteTopicIds[0]) ||
+        topic.prerequisiteTopicId ||
+        null;
       topics.push({
         ...topic,
-        unitId: unit.id,
+        id: canonicalTopicId,
+        topicId: canonicalTopicId,
+        prerequisiteTopicId: canonicalPrereq,
+        unitId: unit.unitId || unit.id,
         unitTitle: unit.title,
       });
     }
@@ -27,10 +35,10 @@ function classifyMastery(score, attemptsCount, doubtCount) {
   return "weak";
 }
 
-function computeTopicMasteryForStudent(course, studentId, repos) {
+async function computeTopicMasteryForStudent(course, studentId, repos) {
   const topics = flattenCourseTopics(course);
-  const attempts = repos.attempts.listByStudentAndCourse(studentId, course.id);
-  const activities = repos.activities.listByStudentAndCourse(studentId, course.id);
+  const attempts = await repos.attempts.listByStudentAndCourse(studentId, course.id);
+  const activities = await repos.activities.listByStudentAndCourse(studentId, course.id);
 
   return topics.map((topic) => {
     const topicAttempts = attempts
@@ -102,9 +110,9 @@ function computeTopicMasteryForStudent(course, studentId, repos) {
   });
 }
 
-function determineAdaptiveDifficulty({ courseId, topicId, studentId }, repos) {
-  const attempts = repos.attempts
-    .listByStudentAndCourse(studentId, courseId)
+async function determineAdaptiveDifficulty({ courseId, topicId, studentId }, repos) {
+  const allAttempts = await repos.attempts.listByStudentAndCourse(studentId, courseId);
+  const attempts = allAttempts
     .filter((a) => !topicId || a.topicId === topicId)
     .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
 
@@ -131,12 +139,13 @@ function determineAdaptiveDifficulty({ courseId, topicId, studentId }, repos) {
   };
 }
 
-function getStudentDashboard(courseId, user, repos) {
-  const course = assertCourseAccess(courseId, user, repos);
-  const topicMastery = computeTopicMasteryForStudent(course, user.id, repos);
-  const attempts = repos.attempts
-    .listByStudentAndCourse(user.id, courseId)
-    .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
+async function getStudentDashboard(courseId, user, repos) {
+  const course = await assertCourseAccess(courseId, user, repos);
+  const topicMastery = await computeTopicMasteryForStudent(course, user.id, repos);
+  const rawAttempts = await repos.attempts.listByStudentAndCourse(user.id, courseId);
+  const attempts = [...rawAttempts].sort(
+    (a, b) => new Date(a.submittedAt) - new Date(b.submittedAt)
+  );
 
   const completedTopics = topicMastery.filter((t) => t.completed).length;
   const totalTopics = topicMastery.length;
@@ -174,11 +183,13 @@ function getStudentDashboard(courseId, user, repos) {
   };
 }
 
-function getTeacherDashboard(courseId, user, repos) {
-  const course = assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
-  const enrolments = repos.enrolments.listByCourse(courseId);
-  const attempts = repos.attempts.listByCourse(courseId);
-  const activities = repos.activities.listByCourse(courseId);
+async function getTeacherDashboard(courseId, user, repos) {
+  const course = await assertCourseAccess(courseId, user, repos, {
+    requireTeacherOwnership: true,
+  });
+  const enrolments = await repos.enrolments.listByCourse(courseId);
+  const attempts = await repos.attempts.listByCourse(courseId);
+  const activities = await repos.activities.listByCourse(courseId);
   const topics = flattenCourseTopics(course);
 
   const classAverage =
@@ -227,10 +238,10 @@ function getTeacherDashboard(courseId, user, repos) {
 
   const strugglingTopics = topicPerformance.filter((t) => t.struggling);
 
-  const studentsNeedingAttention = enrolments
-    .map((enr) => {
-      const student = repos.users.findById(enr.studentId);
-      const mastery = computeTopicMasteryForStudent(course, enr.studentId, repos);
+  const rawStudentsNeedingAttention = await Promise.all(
+    enrolments.map(async (enr) => {
+      const student = await repos.users.findById(enr.studentId);
+      const mastery = await computeTopicMasteryForStudent(course, enr.studentId, repos);
       const weakTopics = mastery.filter((m) => m.classification === "weak");
       const studentAttempts = attempts.filter((a) => a.studentId === enr.studentId);
       const avgScore =
@@ -249,7 +260,10 @@ function getTeacherDashboard(courseId, user, repos) {
         weakTopicTitles: weakTopics.map((w) => w.topicTitle),
       };
     })
-    .filter((s) => s.weakTopicCount > 0 || (s.avgScore > 0 && s.avgScore < 60));
+  );
+  const studentsNeedingAttention = rawStudentsNeedingAttention.filter(
+    (s) => s.weakTopicCount > 0 || (s.avgScore > 0 && s.avgScore < 60)
+  );
 
   const mostAskedDoubts = topicPerformance
     .filter((t) => t.doubtCount > 0)
@@ -275,13 +289,19 @@ function getTeacherDashboard(courseId, user, repos) {
   };
 }
 
+function escapeCsvCell(value) {
+  const str = String(value ?? "");
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
 function buildTeacherCsvExport(dashboard) {
   const lines = [
     "Topic,Unit,Attempts,Average Score (%),Low Score (%),Struggling,AI Doubts",
     ...dashboard.topicPerformance.map((t) =>
       [
-        `"${t.topicTitle.replace(/"/g, '""')}"`,
-        `"${t.unitTitle.replace(/"/g, '""')}"`,
+        escapeCsvCell(t.topicTitle),
+        escapeCsvCell(t.unitTitle),
         t.attemptsCount,
         t.averageScore === null ? "N/A" : t.averageScore,
         t.lowScorePercent,

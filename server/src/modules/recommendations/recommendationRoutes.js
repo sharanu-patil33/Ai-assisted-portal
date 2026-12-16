@@ -3,26 +3,25 @@
 
 const express = require("express");
 const recommendationService = require("./recommendationService");
+const { asyncHandler } = require("../../middleware/asyncHandler");
 
 function createRecommendationRoutes(adapters, authMiddleware) {
   const router = express.Router();
   router.use(authMiddleware.authenticate);
 
-  router.get("/course/:courseId", (req, res, next) => {
-    try {
-      const recommendations = recommendationService.generateRecommendations(
+  router.get(
+    "/course/:courseId",
+    asyncHandler(async (req, res) => {
+      const recommendations = await recommendationService.generateRecommendations(
         req.params.courseId,
         req.user,
         adapters.repos
       );
       res.json({ recommendations });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
   return router;
 }
 
 module.exports = { createRecommendationRoutes };
-

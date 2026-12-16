@@ -7,6 +7,7 @@ const {
   NotFoundError,
 } = require("../../models/domainErrors");
 const { assertCourseAccess, findTopicInCourse } = require("../courses/courseService");
+const { determineAdaptiveDifficulty } = require("../analytics/analyticsService");
 
 const ALLOWED_DIFFICULTIES = new Set(["easy", "medium", "hard"]);
 
@@ -15,7 +16,7 @@ async function generateMcqsForTopic(
   user,
   adapters
 ) {
-  const course = assertCourseAccess(courseId, user, adapters.repos, {
+  const course = await assertCourseAccess(courseId, user, adapters.repos, {
     requireTeacherOwnership: true,
   });
   const topic = findTopicInCourse(course, topicId);
@@ -27,9 +28,10 @@ async function generateMcqsForTopic(
   }
   const numQuestions = Math.min(Math.max(Number(count) || 3, 1), 10);
 
-  const courseChunks = adapters.repos.chunks
-    .listByCourse(courseId, { activeOnly: true })
-    .filter((c) => c.topicId === topicId);
+  const allActiveChunks = await adapters.repos.chunks.listByCourse(courseId, {
+    activeOnly: true,
+  });
+  const courseChunks = allActiveChunks.filter((c) => c.topicId === topicId);
 
   if (courseChunks.length === 0) {
     throw new ValidationError(
@@ -37,9 +39,10 @@ async function generateMcqsForTopic(
     );
   }
 
-  const existingPrompts = adapters.repos.questions
-    .listByCourse(courseId, { topicId })
-    .map((q) => q.prompt);
+  const existingQuestions = await adapters.repos.questions.listByCourse(courseId, {
+    topicId,
+  });
+  const existingPrompts = existingQuestions.map((q) => q.prompt);
 
   const generated = await adapters.llmAdapter.generateMcqs({
     topicTitle: topic.title,
@@ -49,14 +52,23 @@ async function generateMcqsForTopic(
     excludePrompts: existingPrompts,
   });
 
+  const chunkMetaByFile = new Map(
+    courseChunks.map((c) => [`${c.fileName}::${c.pageNumber}`, c])
+  );
   const now = new Date().toISOString();
-  const status = autoApprove && (user.role === "Teacher" || user.role === "Admin")
-    ? "APPROVED"
-    : "PENDING_REVIEW";
+  const status =
+    autoApprove && (user.role === "Teacher" || user.role === "Admin")
+      ? "APPROVED"
+      : "PENDING_REVIEW";
 
-  const saved = generated.map((item, idx) => {
-    const q = {
-      id: `q-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+  const saved = [];
+  for (let idx = 0; idx < generated.length; idx += 1) {
+    const item = generated[idx];
+    const matchedChunk = chunkMetaByFile.get(`${item.sourceFile}::${item.sourcePage}`);
+    const q = await adapters.repos.questions.create({
+      ...(adapters.repos.driver === "mongo"
+        ? {}
+        : { id: `q-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}` }),
       courseId,
       topicId,
       prompt: item.prompt,
@@ -67,20 +79,25 @@ async function generateMcqsForTopic(
       status,
       sourceFile: item.sourceFile,
       sourcePage: item.sourcePage,
+      ...(matchedChunk && matchedChunk.materialId
+        ? { materialId: matchedChunk.materialId }
+        : {}),
+      ...(matchedChunk && matchedChunk.version
+        ? { materialVersion: matchedChunk.version }
+        : {}),
       createdBy: user.id,
       createdAt: now,
-    };
-    adapters.repos.questions.create(q);
-    return q;
-  });
+    });
+    saved.push(q);
+  }
 
   return saved;
 }
 
-function listQuestions({ courseId, topicId = null, status = null }, user, repos) {
-  assertCourseAccess(courseId, user, repos);
+async function listQuestions({ courseId, topicId = null, status = null }, user, repos) {
+  await assertCourseAccess(courseId, user, repos);
   const effectiveStatus = user.role === "Student" ? "APPROVED" : status;
-  const items = repos.questions.listByCourse(courseId, {
+  const items = await repos.questions.listByCourse(courseId, {
     topicId: topicId || null,
     status: effectiveStatus || null,
   });
@@ -90,9 +107,9 @@ function listQuestions({ courseId, topicId = null, status = null }, user, repos)
   return items;
 }
 
-function reviewQuestion({ courseId, questionId, decision, edits = {} }, user, repos) {
-  assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
-  const existing = repos.questions.findById(questionId, courseId);
+async function reviewQuestion({ courseId, questionId, decision, edits = {} }, user, repos) {
+  await assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
+  const existing = await repos.questions.findById(questionId, courseId);
   if (!existing) {
     throw new NotFoundError("Question not found in this course");
   }
@@ -130,9 +147,9 @@ function reviewQuestion({ courseId, questionId, decision, edits = {} }, user, re
     }
   }
 
-  const updated = repos.questions.update(questionId, courseId, patch);
-  repos.auditLogs.create({
-    id: `aud-${Date.now()}`,
+  const updated = await repos.questions.update(questionId, courseId, patch);
+  await repos.auditLogs.create({
+    ...(repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
     action: `QUESTION_${decision}`,
     actorId: user.id,
     targetId: questionId,
@@ -142,23 +159,23 @@ function reviewQuestion({ courseId, questionId, decision, edits = {} }, user, re
   return updated;
 }
 
-function buildQuizForStudent(
+async function buildQuizForStudent(
   { courseId, topicId = null, count = 5, difficulty = null, retryMissedOnly = false },
   user,
   repos
 ) {
-  assertCourseAccess(courseId, user, repos);
+  await assertCourseAccess(courseId, user, repos);
   if (user.role !== "Student" && user.role !== "Teacher" && user.role !== "Admin") {
     throw new AuthorizationError("Unauthorized role");
   }
 
-  let pool = repos.questions.listByCourse(courseId, {
+  let pool = await repos.questions.listByCourse(courseId, {
     topicId: topicId || null,
     status: "APPROVED",
   });
 
   if (retryMissedOnly && user.role === "Student") {
-    const attempts = repos.attempts.listByStudentAndCourse(user.id, courseId);
+    const attempts = await repos.attempts.listByStudentAndCourse(user.id, courseId);
     const missedIds = new Set();
     for (const att of attempts) {
       for (const ans of att.answers || []) {
@@ -191,10 +208,43 @@ function buildQuizForStudent(
   }));
 }
 
+async function buildAdaptiveQuizForStudent(
+  { courseId, topicId = null, count = 5, difficulty = null, retryMissedOnly = false },
+  user,
+  repos
+) {
+  await assertCourseAccess(courseId, user, repos);
+  const adaptive = difficulty
+    ? { difficulty, reason: "Selected manually" }
+    : await determineAdaptiveDifficulty(
+        { courseId, topicId, studentId: user.id },
+        repos
+      );
+
+  const questions = await buildQuizForStudent(
+    {
+      courseId,
+      topicId,
+      count,
+      difficulty: adaptive.difficulty,
+      retryMissedOnly: Boolean(retryMissedOnly),
+    },
+    user,
+    repos
+  );
+
+  return {
+    difficulty: adaptive.difficulty,
+    adaptiveReason: adaptive.reason,
+    questions,
+  };
+}
+
 module.exports = {
   generateMcqsForTopic,
   listQuestions,
   reviewQuestion,
   buildQuizForStudent,
+  buildAdaptiveQuizForStudent,
 };
 

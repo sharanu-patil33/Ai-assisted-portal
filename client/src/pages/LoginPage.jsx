@@ -1,16 +1,17 @@
 // client/src/pages/LoginPage.jsx
-// FR-01: Role-based Login & Registration (Student, Teacher, Admin)
+// FR-01, SEC-01, SEC-07, SEC-08: Login & Student-Only Self-Registration (Demo quick-fill gated to dev mode)
 
 import React, { useState } from "react";
 import { GraduationCap } from "lucide-react";
 import { authApi } from "../services/platformService";
 
+const IS_DEV = import.meta.env.DEV;
+
 export default function LoginPage({ onAuthenticated }) {
   const [mode, setMode] = useState("login");
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("student@edu.local");
-  const [password, setPassword] = useState("Student@123");
-  const [role, setRole] = useState("Student");
+  const [email, setEmail] = useState(IS_DEV ? "student@edu.local" : "");
+  const [password, setPassword] = useState(IS_DEV ? "Student@123" : "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -22,7 +23,7 @@ export default function LoginPage({ onAuthenticated }) {
       const res =
         mode === "login"
           ? await authApi.login({ email, password })
-          : await authApi.register({ name, email, password, role });
+          : await authApi.register({ name, email, password, role: "Student" });
       onAuthenticated(res.user, res.token);
     } catch (err) {
       setError(err.message);
@@ -94,7 +95,7 @@ export default function LoginPage({ onAuthenticated }) {
               setError("");
             }}
           >
-            Register
+            Student Register
           </button>
         </div>
 
@@ -114,16 +115,12 @@ export default function LoginPage({ onAuthenticated }) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Kavya Rao"
+                  minLength={2}
                   required
                 />
               </div>
-              <div>
-                <label className="label">Role</label>
-                <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
-                  <option value="Student">Student</option>
-                  <option value="Teacher">Teacher</option>
-                  <option value="Admin">Admin</option>
-                </select>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-subtle)" }}>
+                Public registration creates Student accounts only. Faculty and Admin accounts are provisioned by administrators.
               </div>
             </>
           )}
@@ -146,51 +143,58 @@ export default function LoginPage({ onAuthenticated }) {
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              minLength={mode === "register" ? 8 : undefined}
               required
             />
+            {mode === "register" && (
+              <div style={{ fontSize: "0.75rem", color: "var(--text-subtle)", marginTop: 4 }}>
+                Minimum 8 characters with at least one letter and one number.
+              </div>
+            )}
           </div>
 
           <button type="submit" className="btn btn-primary" disabled={loading} style={{ marginTop: 4 }}>
-            {loading ? "Authenticating..." : mode === "login" ? "Sign In" : "Create Account"}
+            {loading ? "Authenticating..." : mode === "login" ? "Sign In" : "Create Student Account"}
           </button>
         </form>
 
-        <div
-          style={{
-            marginTop: 20,
-            paddingTop: 14,
-            borderTop: "1px solid var(--border)",
-          }}
-        >
-          <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--text-subtle)", marginBottom: 8 }}>
-            Quick Demo Accounts
+        {IS_DEV && (
+          <div
+            style={{
+              marginTop: 20,
+              paddingTop: 14,
+              borderTop: "1px solid var(--border)",
+            }}
+          >
+            <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--text-subtle)", marginBottom: 8 }}>
+              Quick Demo Accounts (Development Only)
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => fillDemo("student@edu.local", "Student@123")}
+              >
+                Student Demo
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => fillDemo("teacher@edu.local", "Teacher@123")}
+              >
+                Teacher Demo
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => fillDemo("admin@edu.local", "Admin@123")}
+              >
+                Admin Demo
+              </button>
+            </div>
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => fillDemo("student@edu.local", "Student@123")}
-            >
-              Student Demo
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => fillDemo("teacher@edu.local", "Teacher@123")}
-            >
-              Teacher Demo
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => fillDemo("admin@edu.local", "Admin@123")}
-            >
-              Admin Demo
-            </button>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );
 }
-

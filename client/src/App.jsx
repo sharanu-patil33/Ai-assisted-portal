@@ -62,7 +62,12 @@ export default function App() {
     await loadWorkspaceData();
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    try {
+      await authApi.logout();
+    } catch (_err) {
+      // Clear local session cleanly even if token was already expired/revoked
+    }
     setStoredToken(null);
     setUser(null);
     setCourses([]);
@@ -161,7 +166,7 @@ export default function App() {
               setShowManageCourses(false);
             }}
           />
-          {user.role === "Admin" && <AdminPanel />}
+          {user.role === "Admin" && <AdminPanel currentUser={user} />}
         </div>
       ) : (
         <CourseWorkspacePage

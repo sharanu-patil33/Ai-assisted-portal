@@ -1,0 +1,135 @@
+{
+  "verifiedAtUtc": "2026-12-16T10:37:16.095Z",
+  "backupSha256": "a0e098bc80763a60e766dc7ef2b9df08749bdae28bba71eb1e329adf4ab14a59",
+  "database": "ai_personalized_learning",
+  "parityPassed": true,
+  "discrepancyCount": 0,
+  "discrepancies": [],
+  "collectionChecks": {
+    "users": {
+      "expectedCount": 5,
+      "actualCount": 5,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "courses": {
+      "expectedCount": 3,
+      "actualCount": 3,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "enrolments": {
+      "expectedCount": 4,
+      "actualCount": 4,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "materials": {
+      "expectedCount": 5,
+      "actualCount": 5,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "material_versions": {
+      "expectedCount": 5,
+      "actualCount": 5,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "material_chunks": {
+      "expectedCount": 9,
+      "actualCount": 9,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "questions": {
+      "expectedCount": 6,
+      "actualCount": 6,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "quiz_attempts": {
+      "expectedCount": 4,
+      "actualCount": 4,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "activities": {
+      "expectedCount": 4,
+      "actualCount": 4,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "feedback": {
+      "expectedCount": 1,
+      "actualCount": 1,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "notifications": {
+      "expectedCount": 2,
+      "actualCount": 2,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "ingestion_jobs": {
+      "expectedCount": 0,
+      "actualCount": 0,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "conversations": {
+      "expectedCount": 0,
+      "actualCount": 0,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "messages": {
+      "expectedCount": 0,
+      "actualCount": 0,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "mastery_records": {
+      "expectedCount": 0,
+      "actualCount": 0,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "recommendations": {
+      "expectedCount": 0,
+      "actualCount": 0,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    },
+    "audit_logs": {
+      "expectedCount": 0,
+      "actualCount": 0,
+      "duplicateIds": 0,
+      "missingIds": [],
+      "unexpectedIds": []
+    }
+  },
+  "intentionalLegacyExceptionsVerified": {
+    "decision1_deterministicIds": true,
+    "decision2_qOops5NullCreatedBy": true,
+    "decision3_seedMaterialVersionsMissingBinary": true,
+    "decision4_legacyAttemptIncompleteSnapshots": true
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "formula": "SHA-256(\"ai-learning:\" + collectionName + \":\" + legacyId).slice(0, 24)",
+  "totalMappedIds": 48,
+  "collisionCheckPassed": true,
+  "collections": {
+    "users": {
+      "u-admin-1": "08165d0d301659a745cab470",
+      "u-teacher-1": "1a58d669bdbf779ca541a2c1",
+      "u-teacher-2": "b1d02007bcf05281b30e9d12",
+      "u-student-1": "ad4dbb9809f75e6c46b57932",
+      "u-student-2": "8e69bd0f39d8ef1473a52e34"
+    },
+    "courses": {
+      "c-oops-101": "3905cb3fe30f4479b07ba15f",
+      "c-dbms-201": "874f6920bf4b09e14c4300e2",
+      "c-os-301": "52e953894249f1c30d11decc"
+    },
+    "enrolments": {
+      "enr-1": "34da340668baed64d7eaf01f",
+      "enr-2": "94a22bea82bca8f2482856eb",
+      "enr-3": "a369a831d74a41542f02241f",
+      "enr-4": "ea2ff4d1c9823b7288440b2d"
+    },
+    "materials": {
+      "mat-oops-1": "68e82905c2ce5face00e2481",
+      "mat-oops-2": "f9433f5548ab3e4c253644e0",
+      "mat-oops-4": "c25f02e4e2ac61e8a9894af7",
+      "mat-dbms-2": "958611afdb37adf02015ad3e",
+      "mat-os-1": "ec7b7ba1b7d653666ed23496"
+    },
+    "material_versions": {
+      "mat-oops-1:v1": "3358e2b2297d590669dc8e9e",
+      "mat-oops-2:v1": "1a9bcf63824754bf03175d63",
+      "mat-oops-4:v1": "cac62965b1c901de10dd226a",
+      "mat-dbms-2:v1": "19d45ca1f9a63acf570d4cd9",
+      "mat-os-1:v1": "bea3ac9db72cf2af939714e2"
+    },
+    "material_chunks": {
+      "mat-oops-1_v1_p1_0": "f282f1fb3ec7c53487844946",
+      "mat-oops-1_v1_p2_1": "13f0d3b354bc14ee43cecf22",
+      "mat-oops-2_v1_p1_0": "75519bb311f561092f7ddf1e",
+      "mat-oops-2_v1_p2_1": "fff437f31ac78b16537b60fe",
+      "mat-oops-4_v1_p1_0": "fedbd974af294e6700191245",
+      "mat-oops-4_v1_p2_1": "480579d38f5d061889cdd3cc",
+      "mat-dbms-2_v1_p1_0": "e246389299601b7b2c78cc10",
+      "mat-dbms-2_v1_p2_1": "c335a3f2d3b2029de0ed4e70",
+      "mat-os-1_v1_p1_0": "3bcac67d6cf57e32107f6535"
+    },
+    "questions": {
+      "q-oops-1": "b96b6286ee50d64cbb5abbe3",
+      "q-oops-2": "daa702e763ae25b72469ad92",
+      "q-oops-3": "7ac7d2d1fb61d93474fba57e",
+      "q-oops-4": "418b4ad557d18978a89d50ab",
+      "q-oops-5": "a342831a4d2a1bce53d939b2",
+      "q-dbms-1": "c64d47957c5af9ef2739fe9c"
+    },
+    "quiz_attempts": {
+      "att-1": "6f59dcf5a847e9c4dfd39bbd",
+      "att-2": "80a759b3059c6e2b344867d2",
+      "att-3": "57719789ece55d61622352d3",
+      "att-4": "f5356248ceb5b40547b1ceba"
+    },
+    "activities": {
+      "act-1": "1fc1a0bc3011de7487e1e96e",
+      "act-2": "f6c4f5f733464ba2f0b27f98",
+      "act-3": "ce99b8896564fb2e99ab0d35",
+      "act-4": "49b046aeadd0b7f9b4817781"
+    },
+    "feedback": {
+      "fb-1": "48c45afa3e3445d774b20d10"
+    },
+    "notifications": {
+      "notif-1": "e61983172641426ffdb75ad4",
+      "notif-2": "fd7b28f2a9ac87e16c1ebeff"
+    }
+  }
+}

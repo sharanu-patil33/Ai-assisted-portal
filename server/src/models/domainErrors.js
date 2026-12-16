@@ -1,5 +1,5 @@
 // server/src/models/domainErrors.js
-// Pure domain errors for Layer 3 (no HTTP or Express dependencies)
+// Pure domain and infrastructure error taxonomy (ADR-003, ADR-016; zero HTTP/Express dependencies)
 
 class DomainError extends Error {
   constructor(code, message, details = null) {
@@ -46,6 +46,17 @@ class OutOfScopeError extends DomainError {
   }
 }
 
+class InfrastructureError extends DomainError {
+  constructor(
+    message = "Upstream or persistence service unavailable",
+    details = null,
+    statusCode = 503
+  ) {
+    super("INFRASTRUCTURE_ERROR", message, details);
+    this.statusCode = statusCode === 504 ? 504 : 503;
+  }
+}
+
 module.exports = {
   DomainError,
   ValidationError,
@@ -54,5 +65,5 @@ module.exports = {
   NotFoundError,
   ConflictError,
   OutOfScopeError,
+  InfrastructureError,
 };
-

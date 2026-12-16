@@ -1,98 +1,44 @@
 // server/src/workers/ingestionWorker.js
-// Background Worker Entry Point (ADR-001, ADR-002): Calls Layer 3 ONLY!
-// Runs material ingestion, OCR, and indexing asynchronously with tracked status & retry safety.
+// Background Worker Entry Point (ADR-001, ADR-002, SG-17): Calls Layer 3 ingestionOrchestrator ONLY!
 
-const { ingestAndIndexMaterial } = require("../modules/ingestion/ingestionService");
+const ingestionOrchestrator = require("../modules/ingestion/ingestionOrchestrator");
 
-function updateMaterialVersionStatus(material, status) {
-  if (!Array.isArray(material.versions)) return [];
-  return material.versions.map((v) =>
-    v.version === material.version ? { ...v, status } : v
-  );
-}
-
-async function processIngestionJob(jobId, adapters) {
-  const { repos } = adapters;
-  const job = repos.jobs.findById(jobId);
-  if (!job) return null;
-
-  // Idempotency guard: do not re-run an already INDEXED job
-  if (job.status === "INDEXED") {
-    return { skipped: true, status: "INDEXED" };
-  }
-
-  const attemptNumber = (job.attempts || 0) + 1;
-  repos.jobs.update(jobId, {
-    status: "PROCESSING",
-    attempts: attemptNumber,
-    updatedAt: new Date().toISOString(),
-  });
-
-  const result = await ingestAndIndexMaterial(job.payload, {
-    textExtractor: adapters.textExtractor,
-    ocrAdapter: adapters.ocrAdapter,
-    indexAdapter: adapters.indexAdapter,
-  });
-
-  const now = new Date().toISOString();
-  const material = repos.materials.findById(job.materialId, job.courseId);
-
-  if (result.indexed && result.status === "INDEXED") {
-    repos.jobs.update(jobId, {
-      status: "INDEXED",
-      chunkCount: result.chunkCount,
-      errorReason: null,
-      updatedAt: now,
-    });
-    if (material) {
-      repos.materials.update(material.id, material.courseId, {
-        status: "INDEXED",
-        chunkCount: result.chunkCount,
-        errorReason: null,
-        versions: updateMaterialVersionStatus(material, "INDEXED"),
-        updatedAt: now,
-      });
+async function processIngestionJob(jobId, adapters, options = {}) {
+  try {
+    const result = await ingestionOrchestrator.processJob(jobId, adapters, options);
+    if (result && result.retryScheduled && !options.disableAutoRetryTimer) {
+      const delay = Math.max(0, Number(result.retryDelayMs) || 1000);
+      const timer = setTimeout(() => {
+        processIngestionJob(jobId, adapters, options).catch(async (err) => {
+          console.error(`[IngestionWorker] Backoff retry crashed for job ${jobId}:`, err);
+          await ingestionOrchestrator.markJobUnexpectedFailure(jobId, err, adapters);
+        });
+      }, delay);
+      if (typeof timer.unref === "function") timer.unref();
     }
     return result;
+  } catch (err) {
+    console.error(`[IngestionWorker] Unhandled failure on job ${jobId}:`, err);
+    await ingestionOrchestrator.markJobUnexpectedFailure(jobId, err, adapters);
+    throw err;
   }
-
-  // Retry-safe failure handling (ADR-002)
-  if (attemptNumber <= (job.maxRetries || 0)) {
-    repos.jobs.update(jobId, {
-      status: "PENDING",
-      errorReason: result.reason,
-      updatedAt: now,
-    });
-    return processIngestionJob(jobId, adapters);
-  }
-
-  repos.jobs.update(jobId, {
-    status: "FAILED",
-    chunkCount: 0,
-    errorReason: result.reason,
-    updatedAt: now,
-  });
-  if (material) {
-    repos.materials.update(material.id, material.courseId, {
-      status: "FAILED",
-      chunkCount: 0,
-      errorReason: result.reason,
-      versions: updateMaterialVersionStatus(material, "FAILED"),
-      updatedAt: now,
-    });
-  }
-  return result;
 }
 
-function enqueueIngestionJob(jobId, adapters) {
-  // Schedule asynchronously out of the interactive HTTP request path (AD-06, ADR-002)
-  setTimeout(() => {
-    processIngestionJob(jobId, adapters).catch(() => {});
+function enqueueIngestionJob(jobId, adapters, options = {}) {
+  const timer = setTimeout(() => {
+    processIngestionJob(jobId, adapters, options).catch((err) => {
+      console.error(`[IngestionWorker] Async ingestion failed for job ${jobId}:`, err);
+    });
   }, 50);
+  if (typeof timer.unref === "function") timer.unref();
+}
+
+function recoverStaleJobs(adapters, staleTimeoutMs = 120000) {
+  return ingestionOrchestrator.recoverStaleProcessingJobs(adapters, staleTimeoutMs);
 }
 
 module.exports = {
   processIngestionJob,
   enqueueIngestionJob,
+  recoverStaleJobs,
 };
-

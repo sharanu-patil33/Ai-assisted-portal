@@ -1,0 +1,69 @@
+{
+  "migrationId": "mig-20261216T092144Z-local-to-mongo",
+  "status": "COMPLETED_AND_PARITY_VERIFIED",
+  "stageCompleted": [
+    "STAGE_3A_PRE_MIGRATION_AUDIT",
+    "STAGE_3B_BACKUP_AND_MANIFEST",
+    "STAGE_3C_DETERMINISTIC_MIGRATION",
+    "STAGE_3D_PARITY_VERIFIED",
+    "STAGE_3E_ASYNC_INTEGRATION",
+    "STAGE_3F_MONGO_E2E_VERIFIED",
+    "STAGE_3G_ROLLBACK_PREPARED",
+    "STAGE_3H_LOCAL_DEV_CUTOVER"
+  ],
+  "source": {
+    "driver": "local",
+    "filePath": "server/src/config/store-data.json",
+    "sizeBytes": 22623,
+    "mtimeUtc": "2026-11-25T06:19:36.544Z",
+    "sha256": "a0e098bc80763a60e766dc7ef2b9df08749bdae28bba71eb1e329adf4ab14a59"
+  },
+  "backup": {
+    "filePath": "server/backups/store-data.2026-12-16T09-21-44-923Z.bak.json",
+    "sizeBytes": 22623,
+    "sha256": "a0e098bc80763a60e766dc7ef2b9df08749bdae28bba71eb1e329adf4ab14a59",
+    "checksumMatch": true,
+    "readBackParsedOk": true,
+    "gitignored": true
+  },
+  "target": {
+    "driver": "mongo",
+    "database": "ai_personalized_learning",
+    "host": "127.0.0.1:27018",
+    "replicaSet": "rs0"
+  },
+  "activeDevPersistenceDriver": "mongo",
+  "startTimeUtc": "2026-12-16T09:21:44.923Z",
+  "completedAtUtc": "2026-12-16T09:37:00Z",
+  "migratedRecordCounts": {
+    "users": 5,
+    "courses": 3,
+    "enrolments": 4,
+    "materials": 5,
+    "material_versions": 5,
+    "material_chunks": 9,
+    "ingestion_jobs": 0,
+    "conversations": 0,
+    "messages": 0,
+    "questions": 6,
+    "quiz_attempts": 4,
+    "activities": 4,
+    "mastery_records": 0,
+    "recommendations": 0,
+    "notifications": 2,
+    "feedback": 1,
+    "audit_logs": 0
+  },
+  "failedRecords": [],
+  "verificationResults": {
+    "backupChecksumVerified": true,
+    "backupReadVerified": true,
+    "idempotentRerunInsertedZero": true,
+    "parityVerified": true,
+    "discrepancyCount": 0,
+    "serverTestsPassed": "32/32",
+    "aiAdapterTestsPassed": "80/80",
+    "clientBuildPassed": true,
+    "restartPersistenceVerified": true
+  }
+}

@@ -1,6 +1,7 @@
 // server/src/modules/courses/courseService.js
 // Layer 3: Course and Enrolment domain service (FR-03, FR-04, ADR-003)
 
+const crypto = require("crypto");
 const {
   ValidationError,
   AuthorizationError,
@@ -8,8 +9,15 @@ const {
   ConflictError,
 } = require("../../models/domainErrors");
 
-function assertCourseAccess(courseId, user, repos, { requireTeacherOwnership = false } = {}) {
-  const course = repos.courses.findById(courseId);
+const COURSE_CODE_RE = /^[A-Za-z0-9_-]{2,20}$/;
+
+async function assertCourseAccess(
+  courseId,
+  user,
+  repos,
+  { requireTeacherOwnership = false } = {}
+) {
+  const course = await repos.courses.findById(courseId);
   if (!course) {
     throw new NotFoundError("Course not found");
   }
@@ -17,9 +25,10 @@ function assertCourseAccess(courseId, user, repos, { requireTeacherOwnership = f
     throw new AuthorizationError("User context is required");
   }
 
+  // SG-06 / ADR-010 (UNRESOLVED): Admin course-access governance boundary awaits stakeholder sign-off;
+  // preserving existing Admin platform access without silently changing policy in Phase 2/3.
   if (user.role === "Admin") {
     if (requireTeacherOwnership && course.teacherId !== user.id) {
-      // Admins have platform management access; allow if explicitly not student-only, or enforce ownership if teacher-specific
       return course;
     }
     return course;
@@ -36,7 +45,8 @@ function assertCourseAccess(courseId, user, repos, { requireTeacherOwnership = f
     if (requireTeacherOwnership) {
       throw new AuthorizationError("Students cannot perform teacher operations on a course");
     }
-    if (!repos.enrolments.isEnrolled(courseId, user.id)) {
+    const enrolled = await repos.enrolments.isEnrolled(courseId, user.id);
+    if (!enrolled) {
       throw new AuthorizationError("You must be enrolled in this course to access its resources");
     }
     return course;
@@ -45,8 +55,8 @@ function assertCourseAccess(courseId, user, repos, { requireTeacherOwnership = f
   throw new AuthorizationError("Unsupported user role");
 }
 
-function listCoursesForUser(user, repos) {
-  const allCourses = repos.courses.listAll();
+async function listCoursesForUser(user, repos) {
+  const allCourses = await repos.courses.listAll();
   if (user.role === "Admin") {
     return allCourses.map((c) => ({ ...c, enrolled: true, isOwner: true }));
   }
@@ -55,47 +65,51 @@ function listCoursesForUser(user, repos) {
       .filter((c) => c.teacherId === user.id)
       .map((c) => ({ ...c, isOwner: true }));
   }
-  const enrolledIds = new Set(
-    repos.enrolments.listByStudent(user.id).map((e) => e.courseId)
-  );
+  const studentEnrolments = await repos.enrolments.listByStudent(user.id);
+  const enrolledIds = new Set(studentEnrolments.map((e) => e.courseId));
   return allCourses.map((c) => ({
     ...c,
     enrolled: enrolledIds.has(c.id),
   }));
 }
 
-function getCourseById(courseId, user, repos) {
-  const course = assertCourseAccess(courseId, user, repos);
-  const enrolments = repos.enrolments.listByCourse(courseId);
+async function getCourseById(courseId, user, repos) {
+  const course = await assertCourseAccess(courseId, user, repos);
+  const enrolments = await repos.enrolments.listByCourse(courseId);
   return {
     ...course,
     enrolledCount: enrolments.length,
   };
 }
 
-function createCourse({ code, title, description = "", units = [] }, user, repos) {
+async function createCourse({ code, title, description = "", units = [] }, user, repos) {
   if (!user || (user.role !== "Teacher" && user.role !== "Admin")) {
     throw new AuthorizationError("Only teachers or administrators can create courses");
   }
-  if (!code || typeof code !== "string" || code.trim().length < 2) {
-    throw new ValidationError("Course code is required");
+  const normalizedCode = typeof code === "string" ? code.trim() : "";
+  if (!normalizedCode || !COURSE_CODE_RE.test(normalizedCode)) {
+    throw new ValidationError(
+      "Course code must be 2-20 characters using letters, numbers, underscores, or hyphens only"
+    );
   }
   if (!title || typeof title !== "string" || title.trim().length < 3) {
     throw new ValidationError("Course title is required");
   }
-  const existing = repos.courses.findByCode(code.trim());
+  const existing = await repos.courses.findByCode(normalizedCode);
   if (existing) {
-    throw new ConflictError(`Course with code ${code.trim().toUpperCase()} already exists`);
+    throw new ConflictError(`Course with code ${normalizedCode.toUpperCase()} already exists`);
   }
 
   const normalizedUnits = Array.isArray(units)
     ? units.map((u, uIdx) => ({
-        id: u.id || `u-${Date.now()}-${uIdx}`,
+        id: u.unitId || u.id || `u-${Date.now()}-${uIdx}`,
+        unitId: u.unitId || u.id || `u-${Date.now()}-${uIdx}`,
         title: String(u.title || `Unit ${uIdx + 1}`).trim(),
         order: uIdx + 1,
         topics: Array.isArray(u.topics)
           ? u.topics.map((t, tIdx) => ({
-              id: t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
+              id: t.topicId || t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
+              topicId: t.topicId || t.id || `t-${Date.now()}-${uIdx}-${tIdx}`,
               title: String(t.title || `Topic ${tIdx + 1}`).trim(),
               order: tIdx + 1,
               prerequisiteTopicId: t.prerequisiteTopicId || null,
@@ -104,81 +118,103 @@ function createCourse({ code, title, description = "", units = [] }, user, repos
       }))
     : [];
 
-  const course = {
-    id: `c-${code.trim().toLowerCase().replace(/[^a-z0-9]/g, "")}-${Date.now()}`,
-    code: code.trim().toUpperCase(),
+  return repos.courses.create({
+    ...(repos.driver === "mongo"
+      ? {}
+      : { id: `c-${normalizedCode.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}` }),
+    code: normalizedCode.toUpperCase(),
     title: title.trim(),
     description: String(description || "").trim(),
     teacherId: user.id,
     units: normalizedUnits,
     createdAt: new Date().toISOString(),
-  };
-
-  repos.courses.create(course);
-  return course;
+  });
 }
 
-function addTopicToCourse(courseId, { unitId, unitTitle, topicTitle, prerequisiteTopicId = null }, user, repos) {
-  const course = assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
+async function addTopicToCourse(
+  courseId,
+  { unitId, unitTitle, topicTitle, prerequisiteTopicId = null },
+  user,
+  repos
+) {
+  const course = await assertCourseAccess(courseId, user, repos, {
+    requireTeacherOwnership: true,
+  });
   if (!topicTitle || typeof topicTitle !== "string" || topicTitle.trim().length < 2) {
     throw new ValidationError("Topic title is required");
   }
 
-  let unit = unitId ? course.units.find((u) => u.id === unitId) : null;
+  const units = Array.isArray(course.units) ? course.units : [];
+  let unit = unitId ? units.find((u) => (u.unitId || u.id) === unitId) : null;
   if (!unit) {
+    const newUnitId = `u-${Date.now()}`;
     const newUnitTitle =
       unitTitle && unitTitle.trim().length > 0
         ? unitTitle.trim()
-        : `Unit ${course.units.length + 1}`;
+        : `Unit ${units.length + 1}`;
     unit = {
-      id: `u-${Date.now()}`,
+      id: newUnitId,
+      unitId: newUnitId,
       title: newUnitTitle,
-      order: course.units.length + 1,
+      order: units.length + 1,
       topics: [],
     };
-    course.units.push(unit);
+    units.push(unit);
   }
 
+  const newTopicId = `t-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const topic = {
-    id: `t-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: newTopicId,
+    topicId: newTopicId,
     title: topicTitle.trim(),
-    order: unit.topics.length + 1,
+    order: (unit.topics || []).length + 1,
     prerequisiteTopicId: prerequisiteTopicId || null,
+    prerequisiteTopicIds: prerequisiteTopicId ? [prerequisiteTopicId] : [],
   };
   unit.topics.push(topic);
-  repos.courses.update(courseId, { units: course.units });
-  return { course, topic };
+  const updatedCourse = await repos.courses.update(courseId, { units });
+  return { course: updatedCourse || course, topic };
 }
 
-function enrolStudent({ courseCode, courseId }, student, repos) {
+async function enrolStudent({ courseCode, courseId }, student, repos) {
   if (!student || student.role !== "Student") {
     throw new AuthorizationError("Only students can enrol in courses");
   }
   let course = null;
   if (courseId) {
-    course = repos.courses.findById(courseId);
+    course = await repos.courses.findById(courseId);
   } else if (courseCode) {
-    course = repos.courses.findByCode(courseCode.trim());
+    course = await repos.courses.findByCode(courseCode.trim());
   }
   if (!course) {
     throw new NotFoundError("Course not found for enrolment");
   }
-  if (repos.enrolments.isEnrolled(course.id, student.id)) {
+  if (typeof repos.enrolments.upsertEnrolment === "function") {
+    const { enrolment, alreadyEnrolled } = await repos.enrolments.upsertEnrolment({
+      courseId: course.id,
+      studentId: student.id,
+      enrolledAt: new Date().toISOString(),
+    });
+    return alreadyEnrolled
+      ? { alreadyEnrolled: true, course }
+      : { alreadyEnrolled: false, enrolment, course };
+  }
+  const already = await repos.enrolments.isEnrolled(course.id, student.id);
+  if (already) {
     return { alreadyEnrolled: true, course };
   }
-  const enrolment = {
+  const enrolment = await repos.enrolments.create({
     id: `enr-${Date.now()}`,
     courseId: course.id,
     studentId: student.id,
     enrolledAt: new Date().toISOString(),
-  };
-  repos.enrolments.create(enrolment);
+  });
   return { alreadyEnrolled: false, enrolment, course };
 }
 
 function findTopicInCourse(course, topicId) {
   for (const unit of course.units || []) {
-    const found = (unit.topics || []).find((t) => t.id === topicId);
+    const found = (unit.topics || []).find((t) => (t.topicId || t.id) === topicId);
     if (found) return found;
   }
   return null;

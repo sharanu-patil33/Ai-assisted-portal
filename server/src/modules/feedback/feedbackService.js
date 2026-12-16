@@ -8,12 +8,12 @@ const ALLOWED_TARGET_TYPES = new Set(["AI_ANSWER", "QUIZ_QUESTION"]);
 const ALLOWED_RATINGS = new Set(["up", "down", "flag"]);
 const ALLOWED_REVIEW_STATUSES = new Set(["RESOLVED", "CORRECTED", "DISMISSED"]);
 
-function submitFeedback(
+async function submitFeedback(
   { courseId, targetType, targetId, rating = "flag", reason = "", excerpt = "" },
   user,
   repos
 ) {
-  assertCourseAccess(courseId, user, repos);
+  await assertCourseAccess(courseId, user, repos);
 
   if (!ALLOWED_TARGET_TYPES.has(targetType)) {
     throw new ValidationError('targetType must be "AI_ANSWER" or "QUIZ_QUESTION"');
@@ -25,8 +25,10 @@ function submitFeedback(
     throw new ValidationError('rating must be "up", "down", or "flag"');
   }
 
-  const item = {
-    id: `fb-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+  return repos.feedback.create({
+    ...(repos.driver === "mongo"
+      ? {}
+      : { id: `fb-${Date.now()}-${Math.floor(Math.random() * 1000)}` }),
     courseId,
     targetType,
     targetId,
@@ -39,59 +41,72 @@ function submitFeedback(
     reviewedBy: null,
     createdAt: new Date().toISOString(),
     reviewedAt: null,
-  };
-
-  repos.feedback.create(item);
-  return item;
+  });
 }
 
-function listCourseFeedback(courseId, user, repos) {
-  assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
-  return repos.feedback.listByCourse(courseId).sort(
-    (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-  );
+async function listCourseFeedback(courseId, user, repos) {
+  await assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
+  const items = await repos.feedback.listByCourse(courseId);
+  return [...items].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
-function reviewFeedback(
+async function reviewFeedback(
   { courseId, feedbackId, status, teacherNote = "", disableTarget = false },
   user,
   repos
 ) {
-  assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
+  await assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
   if (!ALLOWED_REVIEW_STATUSES.has(status)) {
     throw new ValidationError('status must be "RESOLVED", "CORRECTED", or "DISMISSED"');
   }
 
-  const existing = repos.feedback.findById(feedbackId, courseId);
+  const existing = await repos.feedback.findById(feedbackId, courseId);
   if (!existing) {
     throw new NotFoundError("Feedback item not found in this course");
   }
 
   const now = new Date().toISOString();
-  const updated = repos.feedback.update(feedbackId, courseId, {
+  const feedbackPatch = {
     status,
     teacherNote: String(teacherNote || "").trim(),
     reviewedBy: user.id,
     reviewedAt: now,
-  });
-
-  if (disableTarget && existing.targetType === "QUIZ_QUESTION") {
-    repos.questions.update(existing.targetId, courseId, {
-      status: "REJECTED",
-      reviewedBy: user.id,
-      reviewedAt: now,
-    });
-  }
-
-  repos.auditLogs.create({
-    id: `aud-${Date.now()}`,
+  };
+  const shouldRejectQuestion = Boolean(
+    disableTarget && existing.targetType === "QUIZ_QUESTION"
+  );
+  const questionPatch = shouldRejectQuestion
+    ? { status: "REJECTED", reviewedBy: user.id, reviewedAt: now }
+    : null;
+  const auditEntry = {
+    ...(repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
     action: "FEEDBACK_REVIEWED",
     actorId: user.id,
     targetId: feedbackId,
     details: { courseId, status, disableTarget: Boolean(disableTarget) },
     createdAt: now,
-  });
+  };
 
+  if (
+    repos.transactions &&
+    typeof repos.transactions.reviewFeedbackAndRejectQuestionTx === "function"
+  ) {
+    const txRes = await repos.transactions.reviewFeedbackAndRejectQuestionTx({
+      courseId,
+      feedbackId,
+      feedbackPatch,
+      questionId: shouldRejectQuestion ? existing.targetId : null,
+      questionPatch,
+      auditEntry,
+    });
+    return txRes.feedback;
+  }
+
+  const updated = await repos.feedback.update(feedbackId, courseId, feedbackPatch);
+  if (shouldRejectQuestion) {
+    await repos.questions.update(existing.targetId, courseId, questionPatch);
+  }
+  await repos.auditLogs.create(auditEntry);
   return updated;
 }
 

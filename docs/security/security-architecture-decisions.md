@@ -1,0 +1,40 @@
+# Security Architecture Decisions (`Phase 1`)
+
+**Phase:** Phase 1 — Design & Control Specification (no vulnerabilities fixed in this phase)  
+**Baseline Reference:** `docs/project-baseline-audit.md` Section 10 (`SEC-01`–`SEC-08`)  
+**Status Legend:** `APPROVED` | `PROPOSED` | `UNRESOLVED` | `CONDITIONAL` *(Controls below are `PROPOSED` or `UNRESOLVED` pending sign-off; TTL retention is `CONDITIONAL` on `SG-16`.)*
+
+> **Note on Earlier Findings `F1`–`F7`:** As recorded in Phase 0, no document defining a baseline `F1`–`F7` register exists in the repository or workspace. This document evaluates all source-verified findings **`SEC-01` through `SEC-08`** across every required Phase 1 security domain.
+
+---
+
+## 1. Vulnerability-to-Control Decision Matrix
+
+| ID | Risk & Affected Components | Recommended Architectural Control | Required Future Implementation (Phase 2+) | Verification Method |
+|---|---|---|---|---|
+| **SEC-01** *(CRITICAL)* | **Public Admin/Teacher Self-Registration:** `authService.js:13,82-109`, `authRoutes.js:10-17`, `LoginPage.jsx:122-126` | Enforce **Student-only self-registration** (`SG-15`). `Teacher` and `Admin` accounts may only be created or promoted by an authenticated `Admin` via `/api/auth/users` or controlled institutional provisioning. | Ignore/reject `role !== "Student"` on `POST /api/auth/register` (`403`/`400`); add Admin `POST /api/auth/users` creation route; remove `Teacher`/`Admin` options from public `LoginPage.jsx` signup `<select>`. | API test: `POST /api/auth/register` with `role: "Admin"` or `"Teacher"` fails/never grants elevated role. |
+| **SEC-02** *(HIGH)* | **Hardcoded Signing Secret & Missing Revocation:** `authService.js:14,32-75` | Remove hardcoded secret fallback in non-test environments; enforce minimum 32-char `AUTH_SECRET` at startup (`fail-fast`); add `tokenVersion` revocation claim & `/auth/logout` endpoint. | Inject secret via Layer 4 config adapter; throw startup error if `AUTH_SECRET` missing when `NODE_ENV !== "test"`; increment `user.tokenVersion` on logout/deactivation/password change and verify `payload.ver === user.tokenVersion`. | Unit/API test: revoked or deactivated user token returns `401`; startup fails if `AUTH_SECRET` missing in production mode. |
+| **SEC-03** *(HIGH)* | **Missing Upload MIME / Magic-Byte Validation:** `materialRoutes.js:48-55`, `materialService.js:12-64` | `PROPOSED` — Validate **both** extension, MIME type (`req.file.mimetype`), and file magic bytes (`%PDF-` for PDF, `PK\x03\x04` for DOCX/PPTX, valid UTF-8 printable text for TXT) in Layer 2/4 before job creation. | Create `fileValidation` helper checking magic bytes + `EXT_TO_MIME`; enforce `20 MB` & `200 pages` (`SG-03`); sanitize filenames to UUID `storageKey` on external storage (`ADR-012`), never trusting `originalname` in filesystem paths. | API test (`TC-AI-SEC-06` over HTTP): upload `MZ`-header `.exe` renamed to `.pdf` → `400 VALIDATION_ERROR`. |
+| **SEC-04** *(MEDIUM)* | **Missing Prompt Injection, Length & XSS Guards in Production AI Route:** `assistantRoutes.js:25-41`, `adapters.js` | `PROPOSED` — Port `INJECTION_Q` refusal, `maxQuestionChars` (`1000`), HTML/script stripping, and `DOC_INJECTION_RE` filtering out of `real-adapter.js` into Layer 2/3/4 production pipeline (`assistantWorkflowService` + `config/adapters/llmAdapter`). | Validate `1 <= question.trim().length <= 1000` in Layer 2/3; reject `<script` / injection overrides before LLM invocation; sanitize outputs as plain text. | HTTP API tests (`TC-AI-EA-11`, `SEC-03`, `SEC-04`, `BVA-04`) hitting `POST /api/ai-assistant/course/:courseId/ask`. |
+| **SEC-05** *(MEDIUM)* | **Header Injection & CSV Formula Injection:** `courseService.js:80,109`, `analyticsRoutes.js:55`, `analyticsService.js:283` | `PROPOSED` — Restrict `courseCode` to `^[A-Za-z0-9_-]{2,20}$`; sanitize `Content-Disposition` filename; neutralize CSV cells starting with `=`, `+`, `-`, `@`, `\t`, `\r` by prefixing `'`. | Add regex validation in `courseService.createCourse`; add `escapeCsvCell` helper in `analyticsService.buildTeacherCsvExport`. | Unit/API tests attempting newline in `courseCode` (`400`) and `=CMD(...)` in topic title (escaped in CSV). |
+| **SEC-06** *(MEDIUM)* | **Missing Rate Limiting, CORS Policy, Security Headers & Error Masking:** `app.js:27-28`, `errorHandler.js:38-42` | `PROPOSED` — Configure explicit `CORS_ORIGIN` allowlist, Helmet security headers, rate limiters (`/api/auth/*`: strict e.g. 20 req/15m; `/api/ai-assistant/*` & `/quizzes/*/generate`: moderate e.g. 60 req/15m), and mask `500`/`503` internal error details outside dev. | Add middleware in `server/src/middleware/`; never leak DB/Mongo/fs error messages to clients (`errorHandler.js`). | HTTP tests verifying `429` on burst auth requests, security headers, and generic `500` message in prod mode. |
+| **SEC-07** *(MEDIUM)* | **Admin Unrestricted Bypass, Plaintext JSON Storage & Bundled Demo Credentials:** `courseService.js:20-26`, `store.js`, `LoginPage.jsx:172-186` | `UNRESOLVED` *(Admin Scope)* / `CONDITIONAL` *(TTL)* — Restrict `Admin` from accessing private student chats/grades (`SG-16`); migrate persistence to MongoDB with TLS + encryption at rest (`ADR-007/008`); gate quick-demo buttons behind `import.meta.env.DEV`; apply **`CONDITIONAL`** `365d` single-field TTL only on `messages` & `audit_logs` (preserving `activities`/`mastery_records`). | Update `assertCourseAccess` (`Admin` requires explicit course assignment for teacher-only routes); gate demo UI; add conditional `SG-16` PII TTL. | API test confirming `Admin` receives `403` on private course analytics/chats when unassigned; prod build grep confirms zero demo passwords. |
+| **SEC-08** *(LOW)* | **Weak Password Policy & Incomplete Audit Trail:** `authService.js:89,113` | `PROPOSED` — Require password `>= 8` chars (with letter + digit); use `crypto.randomUUID()` for audit IDs; log failed logins, 403 authorization denials, role changes, material deletions, and feedback reviews (`audit_logs`). | Update `authService.registerUser` validation; hook `auditLogRepo.create` into `loginUser` failures and `errorHandler` `403` responses (without logging passwords or tokens). | Unit/API tests for weak password rejection (`400`) and failed-login audit log entry creation. |
+
+---
+
+## 2. Course-Level Authorization Matrix (`UNRESOLVED` — Clarification Required Under `SG-06` & `SG-16`)
+> **Note:** Core Student/Teacher course isolation (`Course Teacher` vs `Enrolled Student` vs `Not Enrolled`) is **`APPROVED`** under `ADR-003` / Lab 4; only the **Admin** boundary column below is **`UNRESOLVED`** pending stakeholder sign-off.
+> *(Important: Layer 4 MongoDB indexes alone do not enforce tenant isolation; Layer 2/3 `assertCourseAccess` plus mandatory Layer 4 `{ courseId }` predicates enforce these rules.)*
+
+| Resource / Action | Student (Enrolled) | Student (Not Enrolled) | Course Teacher (Owner) | Other Teacher | Admin *(Proposed Scope)* |
+|---|---|---|---|---|---|
+| View course catalog | Yes | Yes | Own courses | Own courses | All courses (metadata only) |
+| Enrol in course | Yes | Yes | No | No | No (assigns teachers instead) |
+| Create course / manage syllabus | No | No | Yes (own) | No (`403`) | Yes (metadata / teacher assignment) |
+| Upload / update / hide / delete / approve material | No (`403`) | No (`403`) | Yes (own) | No (`403`) | No (`403` unless assigned) |
+| Read active materials & ask AI assistant | Yes | No (`403`) | Yes (own) | No (`403`) | No (`403` unless assigned) |
+| Generate / review MCQs & feedback | No (`403`) | No (`403`) | Yes (own) | No (`403`) | No (`403` unless assigned) |
+| Take quizzes / view own dashboard & recommendations | Yes | No (`403`) | Preview only | No (`403`) | No (`403`) |
+| View teacher class dashboard & CSV/PDF export | No (`403`) | No (`403`) | Yes (own) | No (`403`) | Aggregate/metadata only *(Pending `SG-16`)* |
+| Manage user roles/active status & view audit logs | No (`403`) | No (`403`) | No (`403`) | No (`403`) | Yes (cannot self-deactivate) |
