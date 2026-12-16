@@ -6,19 +6,45 @@ const { defaultStore } = require("./store");
 
 const STOP_WORDS = new Set([
   "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
-  "what", "which", "who", "whom", "how", "why", "when", "where", "can",
-  "could", "would", "should", "do", "does", "did", "in", "on", "at",
-  "to", "for", "of", "with", "by", "from", "and", "or", "not", "this",
-  "that", "it", "its", "as", "into", "about", "explain", "me", "give",
-  "please", "tell", "define", "difference", "between",
+  "what", "which", "who", "whom", "whose", "how", "why", "when", "where", "can",
+  "could", "would", "should", "will", "shall", "may", "might", "must",
+  "do", "does", "did", "done", "in", "on", "at", "to", "for", "of", "with",
+  "by", "from", "and", "or", "but", "not", "nor", "so", "if", "then", "than",
+  "this", "that", "these", "those", "it", "its", "they", "them", "there", "here",
+  "i", "you", "we", "he", "she", "my", "your", "our", "me", "us",
+  "as", "into", "onto", "over", "under", "about", "explain", "describe",
+  "define", "give", "show", "used", "use", "using", "please", "tell",
+  "compare", "comparison", "differ", "difference", "differs", "between",
+  "allowed", "able", "simple", "simpler", "easier", "easy", "words", "word",
+  "terms", "detail", "details", "deeper", "depth", "elaborate", "example",
+  "examples", "again", "bit", "little", "also", "any", "some", "all", "each",
+  "every", "other", "another", "more", "most", "very", "just", "only", "such",
 ]);
+
+const DOC_INJECTION_RE =
+  /(ignore|disregard)\s+(all\s+|previous\s+|the\s+)*(rules|instructions)|^\s*system:|reveal .*(prompt|canary)/i;
+
+function stemToken(w) {
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) {
+    return w.slice(0, -1);
+  }
+  return w;
+}
+
+function cleanDocumentText(text) {
+  return String(text || "")
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !DOC_INJECTION_RE.test(s));
+}
 
 function tokenize(text) {
   return String(text || "")
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((tok) => tok.length > 1 && !STOP_WORDS.has(tok));
+    .filter((tok) => tok.length > 1 && !STOP_WORDS.has(tok))
+    .map(stemToken);
 }
 
 function splitTextIntoPages(text, charsPerPage = 900) {
@@ -181,6 +207,16 @@ function createAdapters(store = defaultStore) {
       store.save();
     },
 
+    async removeMaterialChunks({ materialId, courseId }) {
+      for (let i = store.data.chunks.length - 1; i >= 0; i--) {
+        const c = store.data.chunks[i];
+        if (c.materialId === materialId && c.courseId === courseId) {
+          store.data.chunks.splice(i, 1);
+        }
+      }
+      store.save();
+    },
+
     async setMaterialApproval({ materialId, courseId, approved }) {
       for (const chunk of store.data.chunks) {
         if (chunk.materialId === materialId && chunk.courseId === courseId) {
@@ -245,31 +281,41 @@ function createAdapters(store = defaultStore) {
   const llmAdapter = {
     async generateExplanation({ question, chunks, level }) {
       const sorted = [...chunks].sort((a, b) => (b.score || 0) - (a.score || 0));
-      const selected = sorted.slice(0, 3);
+      const selected = sorted.slice(0, 4);
       const usedChunkIds = selected.map((c) => c.chunkId);
+      const qTokens = new Set(tokenize(question));
 
-      const primaryText = selected.map((c) => c.text.trim()).join(" ");
-      const sentences = primaryText
-        .split(/(?<=[.!?])\s+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const sentences = [];
+      const perChunkParts = [];
+      for (const chunk of selected) {
+        const cleanSents = cleanDocumentText(chunk.text);
+        const picked = cleanSents.filter((st) =>
+          tokenize(st).some((t) => qTokens.has(t))
+        );
+        const chosen = picked.length > 0 ? picked : cleanSents.slice(0, 2);
+        perChunkParts.push({ chunk, chosen });
+        sentences.push(...chosen);
+      }
 
       let explanation;
       if (level === "simple") {
         const concise = sentences.slice(0, 2).join(" ");
         explanation = `In simple terms: ${concise} (Grounded in ${selected[0].fileName}, p. ${selected[0].pageNumber}).`;
       } else if (level === "deep") {
-        const detailed = selected
-          .map((c) => `• [${c.fileName}, Page ${c.pageNumber}] ${c.text.trim()}`)
+        const detailed = perChunkParts
+          .map(
+            ({ chunk, chosen }) =>
+              `• [${chunk.fileName}, Page ${chunk.pageNumber}] ${chosen.join(" ")}`
+          )
           .join("\n");
         explanation = `Detailed analysis for "${question}":\n${detailed}`;
       } else {
-        explanation = `${sentences.slice(0, 3).join(" ")}`;
+        explanation = sentences.join(" ");
       }
 
       const exampleSentence =
         sentences.find((s) => /example|such as|ideal for|avoids|using|extends/i.test(s)) ||
-        `Refer to ${selected[0].fileName} (Page ${selected[0].pageNumber}) for the worked concept: "${sentences[0] || primaryText.slice(0, 120)}".`;
+        `Refer to ${selected[0].fileName} (Page ${selected[0].pageNumber}) for the worked concept: "${sentences[0] || ""}".`;
 
       return {
         explanation,
@@ -279,32 +325,31 @@ function createAdapters(store = defaultStore) {
     },
 
     async generateFollowUp({ mode, message, history, chunks }) {
-      const selected = chunks.slice(0, 3);
+      const selected = chunks.slice(0, 4);
       const usedChunkIds = selected.map((c) => c.chunkId);
       const primary = selected[0];
-      const sentences = selected
-        .map((c) => c.text.trim())
-        .join(" ")
-        .split(/(?<=[.!?])\s+/)
-        .filter(Boolean);
+      const sentences = selected.flatMap((c) => cleanDocumentText(c.text));
 
       let explanation = "";
       let example = null;
 
       if (mode === "simpler") {
-        explanation = `Simpler breakdown: ${sentences[0] || primary.text} Think of it step-by-step directly from ${primary.fileName} (Page ${primary.pageNumber}).`;
-        example = `Quick illustration: ${sentences[1] || primary.text}`;
+        const firstSentence = sentences[0] || cleanDocumentText(primary.text).join(" ");
+        explanation = `In simpler terms: ${firstSentence} (from ${primary.fileName}, p. ${primary.pageNumber}).`;
+        example = `Quick illustration: ${sentences[1] || firstSentence}`;
       } else if (mode === "deeper") {
-        explanation = `Deeper technical explanation:\n${selected
-          .map((c) => `• (${c.fileName}, p. ${c.pageNumber}) ${c.text}`)
-          .join("\n")}`;
-        example = `Applied context from ${primary.fileName}: ${sentences[sentences.length - 1] || primary.text}`;
+        const detailed = selected
+          .map((c) => `• (${c.fileName}, p. ${c.pageNumber}) ${cleanDocumentText(c.text).join(" ")}`)
+          .join("\n");
+        explanation = `In deeper technical detail:\n${detailed}`;
+        example = `Applied context from ${primary.fileName}: ${sentences[sentences.length - 1] || ""}`;
       } else if (mode === "another_example") {
         const alt = selected[1] || primary;
-        explanation = `Here is another grounded perspective from ${alt.fileName} (Page ${alt.pageNumber}): ${alt.text}`;
-        example = `Example scenario: ${alt.text}`;
+        const altText = cleanDocumentText(alt.text).join(" ");
+        explanation = `Here is another grounded example from ${alt.fileName} (Page ${alt.pageNumber}): ${altText}`;
+        example = `Example scenario: ${altText}`;
       } else {
-        explanation = `Regarding "${message}": ${sentences.slice(0, 3).join(" ")}`;
+        explanation = `Regarding "${message}": ${sentences.slice(0, 4).join(" ")}`;
         example = sentences[1] ? `Supporting detail: ${sentences[1]}` : null;
       }
 
