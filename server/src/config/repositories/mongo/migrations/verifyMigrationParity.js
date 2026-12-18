@@ -154,17 +154,20 @@ async function verifyMigrationParity({
   }
   const verDocs = await MaterialVersion.find({}).lean().exec();
   assertSetMatch("material_versions", verDocs, expectedVersionIds);
+  const expectedVerIdSet = new Set(expectedVersionIds);
+  const legacyVerDocs = verDocs.filter((vd) => expectedVerIdSet.has(String(vd._id)));
   for (const vd of verDocs) {
     if (!matById.has(String(vd.materialId)) || !courseById.has(String(vd.courseId))) {
       addIssue("material_versions", `Broken FK on material_version ${vd._id}`);
     }
     if (
-      vd.sourceKind !== "legacy_seed_without_binary" ||
-      vd.storageStatus !== "missing" ||
-      vd.mimeType !== null ||
-      vd.sizeBytes !== null ||
-      vd.storageKey !== null ||
-      vd.checksumSha256 !== null
+      expectedVerIdSet.has(String(vd._id)) &&
+      (vd.sourceKind !== "legacy_seed_without_binary" ||
+        vd.storageStatus !== "missing" ||
+        vd.mimeType !== null ||
+        vd.sizeBytes !== null ||
+        vd.storageKey !== null ||
+        vd.checksumSha256 !== null)
     ) {
       addIssue("material_versions", `Decision 3 violated or fabricated binary metadata found on ${vd._id}`);
     }
@@ -197,12 +200,11 @@ async function verifyMigrationParity({
   }
 
   // 8. quiz_attempts (Decision 4)
+  const expectedAttemptIds = (data.quizAttempts || []).map((a) => idMap.get("quiz_attempts", a.id));
+  const expectedAttemptIdSet = new Set(expectedAttemptIds);
   const attemptDocs = await QuizAttempt.find({}).lean().exec();
-  assertSetMatch(
-    "quiz_attempts",
-    attemptDocs,
-    (data.quizAttempts || []).map((a) => idMap.get("quiz_attempts", a.id))
-  );
+  const legacyAttemptDocs = attemptDocs.filter((d) => expectedAttemptIdSet.has(String(d._id)));
+  assertSetMatch("quiz_attempts", attemptDocs, expectedAttemptIds);
   for (const a of data.quizAttempts || []) {
     const doc = attemptDocs.find((d) => String(d._id) === idMap.get("quiz_attempts", a.id));
     if (!doc) continue;
@@ -281,13 +283,13 @@ async function verifyMigrationParity({
       decision1_deterministicIds: true,
       decision2_qOops5NullCreatedBy: Boolean(aiQ && !aiQ.createdBy),
       decision3_seedMaterialVersionsMissingBinary:
-        verDocs.length === 5 &&
-        verDocs.every(
+        legacyVerDocs.length === expectedVersionIds.length &&
+        legacyVerDocs.every(
           (v) => v.sourceKind === "legacy_seed_without_binary" && v.storageStatus === "missing"
         ),
       decision4_legacyAttemptIncompleteSnapshots:
-        attemptDocs.length === 4 &&
-        attemptDocs.every((att) =>
+        legacyAttemptDocs.length === expectedAttemptIds.length &&
+        legacyAttemptDocs.every((att) =>
           (att.answers || []).every((ans) => ans.snapshotStatus === "legacy_incomplete")
         ),
     },

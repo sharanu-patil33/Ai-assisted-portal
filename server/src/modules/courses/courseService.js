@@ -6,6 +6,7 @@ const {
   ValidationError,
   AuthorizationError,
   NotFoundError,
+  CourseNotFoundError,
   ConflictError,
 } = require("../../models/domainErrors");
 
@@ -79,10 +80,10 @@ async function assertCourseAccess(
 ) {
   const course = await repos.courses.findById(courseId);
   if (!course) {
-    throw new NotFoundError("Course not found");
+    throw new CourseNotFoundError();
   }
   if (!user) {
-    throw new AuthorizationError("User context is required");
+    throw new AuthorizationError("Please sign in to access this course.");
   }
 
   // SG-06 / ADR-010 (UNRESOLVED): Admin course-access governance boundary awaits stakeholder sign-off;
@@ -96,18 +97,22 @@ async function assertCourseAccess(
 
   if (user.role === "Teacher") {
     if (course.teacherId !== user.id) {
-      throw new AuthorizationError("Teachers can only access their assigned courses");
+      throw new AuthorizationError("You don't have permission to access this course.");
     }
     return course;
   }
 
   if (user.role === "Student") {
     if (requireTeacherOwnership) {
-      throw new AuthorizationError("Students cannot perform teacher operations on a course");
+      throw new AuthorizationError("You don't have permission to perform this action.");
     }
     const enrolled = await repos.enrolments.isEnrolled(courseId, user.id);
     if (!enrolled) {
-      throw new AuthorizationError("You must be enrolled in this course to access its resources");
+      throw new AuthorizationError(
+        "You are not enrolled in this course.",
+        null,
+        "NOT_ENROLLED"
+      );
     }
     return course;
   }
@@ -290,7 +295,7 @@ async function enrolStudent({ courseCode, courseId }, student, repos) {
     course = await repos.courses.findByCode(courseCode.trim());
   }
   if (!course) {
-    throw new NotFoundError("Course not found for enrolment");
+    throw new CourseNotFoundError();
   }
   if (typeof repos.enrolments.upsertEnrolment === "function") {
     const { enrolment, alreadyEnrolled } = await repos.enrolments.upsertEnrolment({

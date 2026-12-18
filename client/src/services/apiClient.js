@@ -1,7 +1,16 @@
 // client/src/services/apiClient.js
-// Layer 1 -> Layer 2 HTTP transport helper (no business logic)
+// Layer 1 -> Layer 2 HTTP transport helper with centralized error normalization (no business logic)
+
+import {
+  ApiError,
+  getFriendlyErrorMessage,
+  inferContextFromPath,
+  normalizeApiError,
+} from "./errorMessages.js";
 
 const TOKEN_KEY = "ai_learning_token";
+
+export { ApiError, getFriendlyErrorMessage, normalizeApiError };
 
 export function getStoredToken() {
   return localStorage.getItem(TOKEN_KEY);
@@ -18,6 +27,7 @@ export function setStoredToken(token) {
 export async function apiRequest(path, options = {}) {
   const token = getStoredToken();
   const isFormData = options.body instanceof FormData;
+  const errorContext = options.context || inferContextFromPath(path);
   const headers = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -37,30 +47,67 @@ export async function apiRequest(path, options = {}) {
     });
   } catch (err) {
     if (err && err.name === "AbortError") {
-      throw new Error("Request timed out while waiting for the server. Please try again.");
+      const normalized = normalizeApiError(
+        {
+          status: 504,
+          code: "REQUEST_TIMEOUT",
+          reasonCode:
+            errorContext === "chatbot" || errorContext === "quiz_generate"
+              ? "AI_TIMEOUT"
+              : "REQUEST_TIMEOUT",
+        },
+        errorContext
+      );
+      throw new ApiError({ ...normalized, isNetworkError: false });
     }
-    throw err;
+    throw new ApiError({
+      status: 0,
+      code: "NETWORK_ERROR",
+      reasonCode: "NETWORK_ERROR",
+      message: "Unable to connect to the server. Check your internet connection.",
+      isNetworkError: true,
+    });
   } finally {
     clearTimeout(timer);
   }
 
-  if (options.rawText) {
-    if (!response.ok) {
-      throw new Error(`Request failed (${response.status})`);
+  const requestId = response.headers ? response.headers.get("X-Request-Id") : null;
+
+  if (!response.ok) {
+    let data = null;
+    try {
+      const text = await response.text();
+      if (text) {
+        data = JSON.parse(text);
+      }
+    } catch (_parseErr) {
+      data = null;
     }
+    const normalized = normalizeApiError(
+      {
+        status: response.status,
+        data,
+        requestId,
+      },
+      errorContext
+    );
+    throw new ApiError(normalized);
+  }
+
+  if (options.rawText) {
     return response.text();
   }
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message =
-      (data && data.error && data.error.message) ||
-      `Request failed with status ${response.status}`;
-    const err = new Error(message);
-    err.code = data && data.error ? data.error.code : "API_ERROR";
-    err.status = response.status;
-    throw err;
+  try {
+    const rawBody = await response.text();
+    return rawBody ? JSON.parse(rawBody) : {};
+  } catch (_err) {
+    throw new ApiError({
+      status: response.status,
+      code: "INVALID_RESPONSE",
+      reasonCode: "INTERNAL_ERROR",
+      requestId,
+      message: "Received an unexpected response from the server. Please try again.",
+    });
   }
-  return data;
 }
-

@@ -117,10 +117,15 @@ async function askCourseAssistant(
     };
   }
 
-  const threshold =
+  const defaultThreshold = Number(process.env.AI_RELEVANCE_THRESHOLD) || 0.15;
+  const parsedMin =
     minRelevanceScore !== null && minRelevanceScore !== undefined
       ? Number(minRelevanceScore)
-      : Number(process.env.AI_RELEVANCE_THRESHOLD) || 0.15;
+      : NaN;
+  const threshold =
+    Number.isFinite(parsedMin) && parsedMin >= 0.05 && parsedMin <= 0.95
+      ? parsedMin
+      : defaultThreshold;
 
   // Step 1: Verbatim Lab 4 retrieveCourseContext
   const context = await assistantService.retrieveCourseContext(

@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { UploadCloud, Eye, EyeOff, RefreshCw, FileText, CheckCircle } from "lucide-react";
 import { materialsApi } from "../services/platformService";
+import { getFriendlyErrorMessage } from "../services/errorMessages";
 
 function getStatusBadge(status) {
   if (status === "INDEXED") return "badge badge-green";
@@ -45,7 +46,7 @@ export default function CourseMaterialsPanel({
       const res = await materialsApi.list(course.id);
       setMaterials(res.materials || []);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "material"));
     } finally {
       setLoading(false);
     }
@@ -101,7 +102,7 @@ export default function CourseMaterialsPanel({
       setTimeout(loadMaterials, 350);
       if (onCourseDataChanged) onCourseDataChanged();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "material_upload"));
     } finally {
       setUploading(false);
     }
@@ -114,7 +115,7 @@ export default function CourseMaterialsPanel({
       await loadMaterials();
       if (onCourseDataChanged) onCourseDataChanged();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "material"));
     }
   }
 
@@ -129,7 +130,7 @@ export default function CourseMaterialsPanel({
       );
       if (onCourseDataChanged) onCourseDataChanged();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "material"));
     }
   }
 
@@ -295,7 +296,7 @@ export default function CourseMaterialsPanel({
                       </div>
                       {m.errorReason && (
                         <div style={{ fontSize: "0.76rem", color: "var(--red)", marginTop: 2 }}>
-                          {m.errorReason}
+                          {getFriendlyErrorMessage(m.errorReason, "material_process")}
                         </div>
                       )}
                     </td>

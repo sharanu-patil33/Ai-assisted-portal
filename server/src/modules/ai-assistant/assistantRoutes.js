@@ -25,15 +25,13 @@ function createAssistantRoutes(adapters, authMiddleware) {
     "/course/:courseId/ask",
     asyncHandler(async (req, res) => {
       const { courseId } = req.params;
-      const { question, explanationLevel = "standard", minRelevanceScore = null } =
-        req.body || {};
+      const { question, explanationLevel = "standard" } = req.body || {};
 
       const response = await assistantWorkflowService.askCourseAssistant(
         {
           courseId,
           question,
           explanationLevel,
-          minRelevanceScore,
         },
         req.user,
         adapters

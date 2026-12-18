@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import { GraduationCap } from "lucide-react";
 import { authApi } from "../services/platformService";
+import { getFriendlyErrorMessage } from "../services/errorMessages";
 
 const IS_DEV = import.meta.env.DEV;
 
@@ -26,7 +27,7 @@ export default function LoginPage({ onAuthenticated }) {
           : await authApi.register({ name, email, password, role: "Student" });
       onAuthenticated(res.user, res.token);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "auth"));
     } finally {
       setLoading(false);
     }

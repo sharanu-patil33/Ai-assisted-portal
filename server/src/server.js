@@ -31,14 +31,27 @@ async function startServer() {
     console.log(`AI-Personalized-Learning API running on http://localhost:${PORT}`);
   });
 
+  let shuttingDown = false;
   async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`[Server] Received ${signal}, shutting down gracefully...`);
+    const forceTimer = setTimeout(() => {
+      console.error("[Server] Shutdown drain timed out; forcing exit.");
+      process.exit(1);
+    }, 5000);
+    if (typeof forceTimer.unref === "function") forceTimer.unref();
+
     server.close(async () => {
+      clearTimeout(forceTimer);
       await disconnectFromMongo().catch((err) => {
         console.error("[MongoDB] Error during disconnect:", err.message);
       });
       process.exit(0);
     });
+    if (typeof server.closeIdleConnections === "function") {
+      server.closeIdleConnections();
+    }
   }
 
   process.on("SIGINT", () => shutdown("SIGINT"));

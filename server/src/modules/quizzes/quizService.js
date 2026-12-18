@@ -90,7 +90,9 @@ async function generateMcqsForTopic(
 
   if (courseChunks.length === 0) {
     throw new ValidationError(
-      "No indexed, approved course material found for this topic. Upload and index material first."
+      "No approved learning material is available for this topic yet.",
+      null,
+      "NO_APPROVED_MATERIAL"
     );
   }
 
@@ -109,7 +111,9 @@ async function generateMcqsForTopic(
 
   if (!Array.isArray(generated) || generated.length === 0) {
     throw new ValidationError(
-      "No valid grounded MCQs could be generated from the selected course material"
+      "Quiz generation failed. Unable to create questions from the current material.",
+      null,
+      "QUIZ_GENERATION_FAILED"
     );
   }
 
@@ -131,7 +135,9 @@ async function generateMcqsForTopic(
 
   if (validatedItems.length === 0) {
     throw new ValidationError(
-      "Generated questions failed grounding, uniqueness, or 4-option validation rules"
+      "Quiz generation failed. Unable to create valid questions from the selected material.",
+      null,
+      "QUIZ_GENERATION_FAILED"
     );
   }
 

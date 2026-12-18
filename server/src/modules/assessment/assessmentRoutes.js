@@ -36,7 +36,14 @@ function createAssessmentRoutes(adapters, authMiddleware) {
       const attempts = await assessmentService.listAttemptsForStudent(
         req.params.courseId,
         req.user,
-        adapters.repos
+        adapters.repos,
+        {
+          topicId: req.query.topicId || null,
+          difficulty: req.query.difficulty || null,
+          fromDate: req.query.fromDate || null,
+          toDate: req.query.toDate || null,
+          studentId: req.query.studentId || null,
+        }
       );
       res.json({ attempts });
     })

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { getStoredToken, setStoredToken } from "./services/apiClient";
 import { authApi, coursesApi, notificationsApi } from "./services/platformService";
+import { getFriendlyErrorMessage } from "./services/errorMessages";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
 import CourseManagerPanel from "./components/CourseManagerPanel";
@@ -16,25 +17,31 @@ export default function App() {
   const [notifications, setNotifications] = useState([]);
   const [showManageCourses, setShowManageCourses] = useState(false);
   const [pendingNavigationTarget, setPendingNavigationTarget] = useState(null);
+  const [appError, setAppError] = useState("");
 
   async function loadWorkspaceData(preferredCourseId = null) {
-    const [cRes, nRes] = await Promise.all([
-      coursesApi.list(),
-      notificationsApi.list(),
-    ]);
-    const list = cRes.courses || [];
-    setCourses(list);
-    setNotifications(nRes.notifications || []);
+    try {
+      setAppError("");
+      const [cRes, nRes] = await Promise.all([
+        coursesApi.list(),
+        notificationsApi.list(),
+      ]);
+      const list = cRes.courses || [];
+      setCourses(list);
+      setNotifications(nRes.notifications || []);
 
-    const accessible = list.filter((c) => c.enrolled || c.isOwner);
-    const pool = accessible.length > 0 ? accessible : list;
-    const targetId =
-      preferredCourseId && pool.some((c) => c.id === preferredCourseId)
-        ? preferredCourseId
-        : selectedCourseId && pool.some((c) => c.id === selectedCourseId)
-        ? selectedCourseId
-        : pool[0]?.id || "";
-    setSelectedCourseId(targetId);
+      const accessible = list.filter((c) => c.enrolled || c.isOwner);
+      const pool = accessible.length > 0 ? accessible : list;
+      const targetId =
+        preferredCourseId && pool.some((c) => c.id === preferredCourseId)
+          ? preferredCourseId
+          : selectedCourseId && pool.some((c) => c.id === selectedCourseId)
+          ? selectedCourseId
+          : pool[0]?.id || "";
+      setSelectedCourseId(targetId);
+    } catch (err) {
+      setAppError(getFriendlyErrorMessage(err, "course"));
+    }
   }
 
   useEffect(() => {
@@ -57,6 +64,15 @@ export default function App() {
     restoreSession();
   }, []);
 
+  async function refreshNotificationsOnly() {
+    try {
+      const nRes = await notificationsApi.list();
+      setNotifications(nRes.notifications || []);
+    } catch (_err) {
+      // Non-blocking notification refresh
+    }
+  }
+
   async function handleAuthenticated(loggedInUser, token) {
     setStoredToken(token);
     setUser(loggedInUser);
@@ -77,15 +93,23 @@ export default function App() {
   }
 
   async function handleMarkNotificationRead(id) {
-    await notificationsApi.markRead(id);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+    try {
+      await notificationsApi.markRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+    } catch (err) {
+      setAppError(getFriendlyErrorMessage(err, "notifications"));
+    }
   }
 
   async function handleMarkAllNotificationsRead() {
-    await notificationsApi.markAllRead();
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await notificationsApi.markAllRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch (err) {
+      setAppError(getFriendlyErrorMessage(err, "notifications"));
+    }
   }
 
   async function handleNotificationAction(notif) {
@@ -131,8 +155,29 @@ export default function App() {
       onNotificationAction={handleNotificationAction}
       onLogout={handleLogout}
     >
+      {appError && (
+        <div
+          className="alert alert-error no-print"
+          style={{
+            marginBottom: 16,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <span>{appError}</span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setAppError("")}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <div
-        className="card"
+        className="card no-print"
         style={{
           marginBottom: 20,
           display: "flex",
@@ -142,13 +187,13 @@ export default function App() {
           gap: 12,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", flex: "1 1 240px", minWidth: 0 }}>
           <label className="label" style={{ margin: 0 }}>
             Active Course
           </label>
           <select
             className="select"
-            style={{ minWidth: 280, width: "auto" }}
+            style={{ minWidth: 200, maxWidth: "100%", width: "auto", flex: "1 1 240px" }}
             value={activeCourse?.id || ""}
             onChange={(e) => {
               setSelectedCourseId(e.target.value);
@@ -199,6 +244,7 @@ export default function App() {
           course={activeCourse}
           externalNavigationTarget={pendingNavigationTarget}
           onCourseUpdated={() => loadWorkspaceData(activeCourse.id)}
+          onNotificationsRefresh={refreshNotificationsOnly}
         />
       )}
     </Layout>

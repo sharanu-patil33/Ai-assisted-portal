@@ -9,6 +9,18 @@ function requireCourseId(courseId, operation) {
   }
 }
 
+function toMs(value) {
+  if (!value) return null;
+  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function paginateItems(items, { limit = null, offset = 0 } = {}) {
+  const start = Math.max(0, Number(offset) || 0);
+  const lim = limit !== null && limit !== undefined ? Math.max(1, Number(limit) || 50) : null;
+  return lim !== null ? items.slice(start, start + lim) : items.slice(start);
+}
+
 function createLocalRepositories(store) {
   if (!Array.isArray(store.data.masteryRecords)) {
     store.data.masteryRecords = [];
@@ -28,6 +40,13 @@ function createLocalRepositories(store) {
       findById(id) {
         return store.data.users.find((u) => u.id === id) || null;
       },
+      findByIds(ids = []) {
+        const idSet = new Set((Array.isArray(ids) ? ids : []).filter(Boolean));
+        if (idSet.size === 0) return [];
+        return store.data.users
+          .filter((u) => idSet.has(u.id))
+          .map(({ passwordHash, ...safe }) => safe);
+      },
       listAll() {
         return store.data.users.map(({ passwordHash, ...safe }) => safe);
       },
@@ -45,6 +64,13 @@ function createLocalRepositories(store) {
       },
     },
     courses: {
+      findByIds(ids = []) {
+        const idSet = new Set((Array.isArray(ids) ? ids : []).filter(Boolean));
+        if (idSet.size === 0) return [];
+        return store.data.users
+          .filter((u) => idSet.has(u.id))
+          .map(({ passwordHash, ...safe }) => safe);
+      },
       listAll() {
         return store.data.courses;
       },
@@ -227,15 +253,47 @@ function createLocalRepositories(store) {
       },
     },
     attempts: {
-      listByStudentAndCourse(studentId, courseId) {
+      listByStudentAndCourse(
+        studentId,
+        courseId,
+        { topicId = null, difficulty = null, fromDate = null, toDate = null, limit = null, offset = 0 } = {}
+      ) {
         requireCourseId(courseId, "attempts.listByStudentAndCourse");
-        return store.data.quizAttempts.filter(
-          (a) => a.studentId === studentId && a.courseId === courseId
-        );
+        const fromMs = toMs(fromDate);
+        const toMsVal = toMs(toDate);
+        const filtered = store.data.quizAttempts
+          .filter((a) => {
+            if (a.studentId !== studentId || a.courseId !== courseId) return false;
+            if (topicId && a.topicId !== topicId) return false;
+            if (difficulty && a.difficulty !== difficulty) return false;
+            const subMs = toMs(a.submittedAt);
+            if (fromMs !== null && (subMs === null || subMs < fromMs)) return false;
+            if (toMsVal !== null && (subMs === null || subMs > toMsVal)) return false;
+            return true;
+          })
+          .sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+        return paginateItems(filtered, { limit, offset });
       },
-      listByCourse(courseId) {
+      listByCourse(
+        courseId,
+        { topicId = null, studentId = null, difficulty = null, fromDate = null, toDate = null, limit = null, offset = 0 } = {}
+      ) {
         requireCourseId(courseId, "attempts.listByCourse");
-        return store.data.quizAttempts.filter((a) => a.courseId === courseId);
+        const fromMs = toMs(fromDate);
+        const toMsVal = toMs(toDate);
+        const filtered = store.data.quizAttempts
+          .filter((a) => {
+            if (a.courseId !== courseId) return false;
+            if (topicId && a.topicId !== topicId) return false;
+            if (studentId && a.studentId !== studentId) return false;
+            if (difficulty && a.difficulty !== difficulty) return false;
+            const subMs = toMs(a.submittedAt);
+            if (fromMs !== null && (subMs === null || subMs < fromMs)) return false;
+            if (toMsVal !== null && (subMs === null || subMs > toMsVal)) return false;
+            return true;
+          })
+          .sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+        return paginateItems(filtered, { limit, offset });
       },
       findById(attemptId, courseId) {
         requireCourseId(courseId, "attempts.findById");
@@ -255,23 +313,23 @@ function createLocalRepositories(store) {
       listByStudentAndCourse(
         studentId,
         courseId,
-        { topicId = null, type = null, since = null, limit = null, offset = 0 } = {}
+        { topicId = null, type = null, since = null, fromDate = null, toDate = null, limit = null, offset = 0 } = {}
       ) {
         requireCourseId(courseId, "activities.listByStudentAndCourse");
-        const sinceMs = since ? new Date(since).getTime() : null;
+        const fromMs = toMs(fromDate || since);
+        const toMsVal = toMs(toDate);
         const filtered = store.data.activities
-          .filter(
-            (a) =>
-              a.studentId === studentId &&
-              a.courseId === courseId &&
-              (!topicId || a.topicId === topicId) &&
-              (!type || a.type === type) &&
-              (!sinceMs || new Date(a.createdAt).getTime() >= sinceMs)
-          )
+          .filter((a) => {
+            if (a.studentId !== studentId || a.courseId !== courseId) return false;
+            if (topicId && a.topicId !== topicId) return false;
+            if (type && a.type !== type) return false;
+            const createdMs = toMs(a.createdAt);
+            if (fromMs !== null && (createdMs === null || createdMs < fromMs)) return false;
+            if (toMsVal !== null && (createdMs === null || createdMs > toMsVal)) return false;
+            return true;
+          })
           .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-        const start = Math.max(0, Number(offset) || 0);
-        const lim = limit !== null && limit !== undefined ? Math.max(1, Number(limit) || 50) : null;
-        return lim !== null ? filtered.slice(start, start + lim) : filtered.slice(start);
+        return paginateItems(filtered, { limit, offset });
       },
       countByStudentAndCourse(
         studentId,
@@ -306,14 +364,26 @@ function createLocalRepositories(store) {
           .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
         return matches[0] || null;
       },
-      listByCourse(courseId, { topicId = null, type = null } = {}) {
+      listByCourse(
+        courseId,
+        { topicId = null, studentId = null, type = null, since = null, fromDate = null, toDate = null, limit = null, offset = 0 } = {}
+      ) {
         requireCourseId(courseId, "activities.listByCourse");
-        return store.data.activities.filter(
-          (a) =>
-            a.courseId === courseId &&
-            (!topicId || a.topicId === topicId) &&
-            (!type || a.type === type)
-        );
+        const fromMs = toMs(fromDate || since);
+        const toMsVal = toMs(toDate);
+        const filtered = store.data.activities
+          .filter((a) => {
+            if (a.courseId !== courseId) return false;
+            if (topicId && a.topicId !== topicId) return false;
+            if (studentId && a.studentId !== studentId) return false;
+            if (type && a.type !== type) return false;
+            const createdMs = toMs(a.createdAt);
+            if (fromMs !== null && (createdMs === null || createdMs < fromMs)) return false;
+            if (toMsVal !== null && (createdMs === null || createdMs > toMsVal)) return false;
+            return true;
+          })
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        return paginateItems(filtered, { limit, offset });
       },
       create(activity) {
         requireCourseId(activity && activity.courseId, "activities.create");

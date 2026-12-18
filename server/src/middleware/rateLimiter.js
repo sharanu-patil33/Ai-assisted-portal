@@ -31,12 +31,20 @@ function createRateLimiter({
 
     if (entry.count > maxRequests) {
       const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      const message = "Too many requests. Please wait a moment and try again.";
+      const requestId = req.requestId || null;
       res.setHeader("Retry-After", String(retryAfterSeconds));
       return res.status(429).json({
+        success: false,
+        code: "RATE_LIMIT_EXCEEDED",
+        message,
+        ...(requestId ? { requestId } : {}),
         error: {
           code: "RATE_LIMIT_EXCEEDED",
-          message: "Too many requests. Please try again later.",
+          reasonCode: "RATE_LIMIT_EXCEEDED",
+          message,
           details: { retryAfterSeconds },
+          ...(requestId ? { requestId } : {}),
         },
       });
     }

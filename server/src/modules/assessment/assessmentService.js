@@ -8,7 +8,11 @@ const {
   NotFoundError,
 } = require("../../models/domainErrors");
 const { assertCourseAccess } = require("../courses/courseService");
-const { computeTopicMasteryForStudent, determineAdaptiveDifficulty } = require("../analytics/analyticsService");
+const {
+  computeTopicMasteryForStudent,
+  determineAdaptiveDifficulty,
+  parseAnalyticsFilters,
+} = require("../analytics/analyticsService");
 const notificationService = require("../notifications/notificationService");
 
 async function submitQuizAttempt(
@@ -229,9 +233,19 @@ async function submitQuizAttempt(
   return savedAttempt;
 }
 
-async function listAttemptsForStudent(courseId, user, repos) {
+async function listAttemptsForStudent(courseId, user, repos, rawFilters = {}) {
   await assertCourseAccess(courseId, user, repos);
-  const attempts = await repos.attempts.listByStudentAndCourse(user.id, courseId);
+  const filters = parseAnalyticsFilters(rawFilters);
+  if (filters.studentId && filters.studentId !== user.id) {
+    throw new AuthorizationError("Students can only access their own quiz attempts");
+  }
+  const queryFilter = {
+    topicId: filters.topicId,
+    difficulty: filters.difficulty,
+    fromDate: filters.fromDate,
+    toDate: filters.toDate,
+  };
+  const attempts = await repos.attempts.listByStudentAndCourse(user.id, courseId, queryFilter);
   return [...attempts].sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
 }
 

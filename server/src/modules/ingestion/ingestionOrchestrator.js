@@ -7,7 +7,19 @@ const { ingestAndIndexMaterial } = require("./ingestionService");
 
 const DEFAULT_WORKER_BACKOFF_MS = [1000, 5000, 15000];
 const NON_RETRYABLE_REASON_RE =
-  /Missing required|Unsupported file type|empty|no extractable text|Invalid .*signature|Executable binaries|MIME type|OCR engine unavailable/i;
+  /Missing required|Unsupported file type|not supported|not a valid|empty|no extractable text|Invalid .*signature|Executable binaries|MIME type|OCR engine unavailable|scanned PDF/i;
+
+function sanitizeMaterialFailureReason(rawReason) {
+  const raw = String(rawReason || "").trim();
+  if (!raw) return "Material processing failed. Please try uploading the file again.";
+  if (/OCR engine unavailable|OCR.*not enabled|scanned PDF/i.test(raw)) {
+    return "This scanned PDF cannot be processed automatically yet because OCR is not configured.";
+  }
+  if (/ECONNREFUSED|ETIMEDOUT|Mongo|TypeError|ReferenceError|SyntaxError|at\s+\S+\s+\(|[A-Za-z]:\\/i.test(raw)) {
+    return "Material processing failed. Please try again later.";
+  }
+  return raw;
+}
 
 function updateMaterialVersionStatus(material, status) {
   if (!Array.isArray(material.versions)) return [];
@@ -42,10 +54,11 @@ async function markTerminalFailure(job, material, reason, repos, now = new Date(
   });
 
   if (material) {
+    const publicReason = sanitizeMaterialFailureReason(reason);
     await repos.materials.update(material.id, material.courseId, {
       status: "FAILED",
       chunkCount: 0,
-      errorReason: reason,
+      errorReason: publicReason,
       ...(Array.isArray(material.versions)
         ? { versions: updateMaterialVersionStatus(material, "FAILED") }
         : {}),

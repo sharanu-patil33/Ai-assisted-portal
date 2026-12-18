@@ -11,6 +11,8 @@ import {
   Edit3,
   Flag,
   RotateCcw,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   quizzesApi,
@@ -18,6 +20,7 @@ import {
   feedbackApi,
   materialsApi,
 } from "../services/platformService";
+import { getFriendlyErrorMessage } from "../services/errorMessages";
 
 export default function QuizWorkspace({
   course,
@@ -46,6 +49,9 @@ export default function QuizWorkspace({
   const [quizStartTs, setQuizStartTs] = useState(null);
   const [attemptResult, setAttemptResult] = useState(null);
   const [pastAttempts, setPastAttempts] = useState([]);
+  const [historyTopicFilter, setHistoryTopicFilter] = useState("");
+  const [historyDifficultyFilter, setHistoryDifficultyFilter] = useState("");
+  const [expandedAttemptId, setExpandedAttemptId] = useState(null);
   const [submittingQuiz, setSubmittingQuiz] = useState(false);
 
   // Teacher bank, materials & feedback state
@@ -83,12 +89,16 @@ export default function QuizWorkspace({
     }
   }, [course.id, initialTopicId, quizNavigation?.ts]);
 
-  async function loadStudentAttempts() {
+  async function loadStudentAttempts(overrides = null) {
     try {
-      const res = await assessmentApi.attempts(course.id);
+      const filters = overrides || {
+        topicId: historyTopicFilter || undefined,
+        difficulty: historyDifficultyFilter || undefined,
+      };
+      const res = await assessmentApi.attempts(course.id, filters);
       setPastAttempts(res.attempts || []);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "quiz"));
     }
   }
 
@@ -107,7 +117,7 @@ export default function QuizWorkspace({
         )
       );
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "quiz"));
     }
   }
 
@@ -141,7 +151,7 @@ export default function QuizWorkspace({
       });
       setQuizStartTs(Date.now());
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "quiz"));
     }
   }
 
@@ -173,7 +183,7 @@ export default function QuizWorkspace({
       await loadStudentAttempts();
       if (onQuizCompleted) onQuizCompleted();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "quiz_submit"));
     } finally {
       setSubmittingQuiz(false);
     }
@@ -192,7 +202,7 @@ export default function QuizWorkspace({
       });
       setNotice("Question flagged for teacher review.");
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "feedback"));
     }
   }
 
@@ -212,7 +222,7 @@ export default function QuizWorkspace({
       setNotice(`Generated ${res.questions.length} MCQs into the teacher review queue.`);
       await loadTeacherData();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "quiz_generate"));
     } finally {
       setGenerating(false);
     }
@@ -225,7 +235,7 @@ export default function QuizWorkspace({
       setEditingId(null);
       await loadTeacherData();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "quiz"));
     }
   }
 
@@ -241,7 +251,7 @@ export default function QuizWorkspace({
       });
       await loadTeacherData();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "feedback"));
     }
   }
 
@@ -411,14 +421,58 @@ export default function QuizWorkspace({
         )}
 
         <div className="card">
-          <h3 style={{ margin: "0 0 12px", fontSize: "1rem", color: "var(--navy)" }}>
-            Recent Quiz History
-          </h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--navy)" }}>
+              Recent Quiz History ({pastAttempts.length})
+            </h3>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <select
+                className="select"
+                style={{ width: "auto" }}
+                value={historyTopicFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHistoryTopicFilter(val);
+                  loadStudentAttempts({
+                    topicId: val || undefined,
+                    difficulty: historyDifficultyFilter || undefined,
+                  });
+                }}
+              >
+                <option value="">All Topics</option>
+                {topics.map((tp) => (
+                  <option key={tp.id} value={tp.id}>
+                    {tp.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="select"
+                style={{ width: "auto" }}
+                value={historyDifficultyFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHistoryDifficultyFilter(val);
+                  loadStudentAttempts({
+                    topicId: historyTopicFilter || undefined,
+                    difficulty: val || undefined,
+                  });
+                }}
+              >
+                <option value="">All Difficulties</option>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </div>
+          </div>
+
           {pastAttempts.length === 0 ? (
             <p style={{ fontSize: "0.88rem", color: "var(--text-subtle)", margin: 0 }}>
-              No quiz attempts recorded in this course yet.
+              No quiz attempts match the selected filter.
             </p>
           ) : (
+            <div className="table-responsive">
             <table className="table">
               <thead>
                 <tr>
@@ -427,34 +481,114 @@ export default function QuizWorkspace({
                   <th>Difficulty</th>
                   <th>Score</th>
                   <th>Time</th>
+                  <th>Review</th>
                 </tr>
               </thead>
               <tbody>
-                {pastAttempts.map((a) => (
-                  <tr key={a.id}>
-                    <td>{new Date(a.submittedAt).toLocaleDateString()}</td>
-                    <td>{topicMap.get(a.topicId)?.title || a.topicId || "Mixed"}</td>
-                    <td>
-                      <span className="badge badge-navy">{a.difficulty}</span>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          a.scorePercent >= 75
-                            ? "badge-green"
-                            : a.scorePercent >= 50
-                            ? "badge-amber"
-                            : "badge-red"
-                        }`}
-                      >
-                        {a.scorePercent}% ({a.correctCount}/{a.totalQuestions})
-                      </span>
-                    </td>
-                    <td>{a.timeTakenSec}s</td>
-                  </tr>
-                ))}
+                {pastAttempts.map((a) => {
+                  const isExpanded = expandedAttemptId === a.id;
+                  return (
+                    <React.Fragment key={a.id}>
+                      <tr>
+                        <td>{new Date(a.submittedAt).toLocaleDateString()}</td>
+                        <td>{topicMap.get(a.topicId)?.title || a.topicId || "Mixed"}</td>
+                        <td>
+                          <span className="badge badge-navy">{a.difficulty}</span>
+                        </td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              a.scorePercent >= 75
+                                ? "badge-green"
+                                : a.scorePercent >= 50
+                                ? "badge-amber"
+                                : "badge-red"
+                            }`}
+                          >
+                            {a.scorePercent}% ({a.correctCount}/{a.totalQuestions})
+                          </span>
+                        </td>
+                        <td>{a.timeTakenSec}s</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() =>
+                              setExpandedAttemptId(isExpanded ? null : a.id)
+                            }
+                          >
+                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}{" "}
+                            {isExpanded ? "Hide" : "Review"}
+                          </button>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={6} style={{ background: "var(--surface)" }}>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0" }}>
+                              {(a.answers || []).map((ans, idx) => {
+                                const hasCompleteSnapshot =
+                                  ans.snapshotStatus !== "legacy_incomplete" &&
+                                  Boolean(ans.prompt) &&
+                                  Array.isArray(ans.options) &&
+                                  ans.options.length > 0;
+                                return (
+                                  <div
+                                    key={ans.questionId || idx}
+                                    className="card-subtle"
+                                    style={{
+                                      borderColor: ans.isCorrect ? "#bbf7d0" : "#fecaca",
+                                      background: ans.isCorrect
+                                        ? "var(--green-soft)"
+                                        : "var(--red-soft)",
+                                    }}
+                                  >
+                                    {hasCompleteSnapshot ? (
+                                      <>
+                                        <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>
+                                          {idx + 1}. {ans.prompt}
+                                        </div>
+                                        <div style={{ fontSize: "0.82rem", marginTop: 4 }}>
+                                          <strong>Your Answer:</strong>{" "}
+                                          {ans.selectedIndex >= 0
+                                            ? ans.options[ans.selectedIndex]
+                                            : "Not answered"}{" "}
+                                          {ans.isCorrect
+                                            ? "✓"
+                                            : `✗ (Correct: ${ans.options[ans.correctIndex]})`}
+                                        </div>
+                                        {ans.explanation && (
+                                          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 4 }}>
+                                            <strong>Explanation:</strong> {ans.explanation}
+                                            {ans.sourceFile
+                                              ? ` (${ans.sourceFile}, p. ${ans.sourcePage})`
+                                              : ""}
+                                          </div>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                                        <strong>
+                                          Question {idx + 1} (Legacy migrated snapshot):
+                                        </strong>{" "}
+                                        {ans.isCorrect ? "Correct ✓" : "Incorrect ✗"} — Selected option #
+                                        {Number(ans.selectedIndex) + 1}, Correct option #
+                                        {Number(ans.correctIndex) + 1} (historical prompt text unavailable).
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       </div>

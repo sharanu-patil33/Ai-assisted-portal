@@ -38,7 +38,8 @@ function createMaterialRoutes(adapters, authMiddleware, options = {}) {
       const fileName = req.file ? req.file.originalname : body.fileName;
       const isScanned = body.isScanned === true || body.isScanned === "true";
       const simulateFailure =
-        body.simulateFailure === true || body.simulateFailure === "true";
+        process.env.NODE_ENV !== "production" &&
+        (body.simulateFailure === true || body.simulateFailure === "true");
       const syncProcess = body.syncProcess === true || body.syncProcess === "true";
 
       const { material, jobId } = await materialService.uploadAndDispatchMaterial(

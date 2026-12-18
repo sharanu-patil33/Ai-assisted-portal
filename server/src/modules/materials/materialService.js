@@ -4,7 +4,7 @@
 const crypto = require("crypto");
 const {
   ValidationError,
-  NotFoundError,
+  MaterialNotFoundError,
 } = require("../../models/domainErrors");
 const { assertCourseAccess, findTopicInCourse } = require("../courses/courseService");
 const analyticsService = require("../analytics/analyticsService");
@@ -120,7 +120,7 @@ async function createOrUpdateMaterial(
   if (materialId) {
     const existing = await repos.materials.findById(materialId, courseId);
     if (!existing) {
-      throw new NotFoundError("Material to update not found in this course");
+      throw new MaterialNotFoundError();
     }
     const nextVersion = (Number(existing.currentVersion ?? existing.version) || 1) + 1;
     const versions = Array.isArray(existing.versions)
@@ -259,7 +259,7 @@ async function setMaterialVisibility({ courseId, materialId, active }, user, rep
   await assertCourseAccess(courseId, user, repos, { requireTeacherOwnership: true });
   const material = await repos.materials.findById(materialId, courseId);
   if (!material) {
-    throw new NotFoundError("Material not found in this course");
+    throw new MaterialNotFoundError();
   }
 
   const nextActive = Boolean(active);
@@ -297,7 +297,7 @@ async function recordMaterialRead(
   if (materialId) {
     const material = await repos.materials.findById(materialId, courseId);
     if (!material) {
-      throw new NotFoundError("Material not found in this course");
+      throw new MaterialNotFoundError();
     }
     resolvedMaterialId = material.id;
   }

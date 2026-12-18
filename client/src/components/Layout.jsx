@@ -46,7 +46,7 @@ export default function Layout({
                   position: "absolute",
                   top: 42,
                   right: 0,
-                  width: 340,
+                  width: "min(340px, calc(100vw - 24px))",
                   zIndex: 50,
                   color: "var(--text)",
                   boxShadow: "0 10px 25px rgba(15, 23, 42, 0.14)",

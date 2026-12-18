@@ -98,31 +98,39 @@ export const quizzesApi = {
     }),
 };
 
+function buildQueryString(params = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      query.set(k, String(v));
+    }
+  });
+  const s = query.toString();
+  return s ? `?${s}` : "";
+}
+
 export const assessmentApi = {
   submit: (courseId, payload) =>
     apiRequest(`/assessment/course/${courseId}/submit`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  attempts: (courseId) => apiRequest(`/assessment/course/${courseId}/attempts`),
+  attempts: (courseId, params = {}) =>
+    apiRequest(`/assessment/course/${courseId}/attempts${buildQueryString(params)}`),
 };
 
 export const analyticsApi = {
-  studentDashboard: (courseId) =>
-    apiRequest(`/analytics/course/${courseId}/student-dashboard`),
-  activities: (courseId, params = {}) => {
-    const query = new URLSearchParams();
-    if (params.topicId) query.set("topicId", params.topicId);
-    if (params.type) query.set("type", params.type);
-    if (params.limit !== undefined) query.set("limit", String(params.limit));
-    if (params.offset !== undefined) query.set("offset", String(params.offset));
-    const qs = query.toString() ? `?${query.toString()}` : "";
-    return apiRequest(`/analytics/course/${courseId}/activities${qs}`);
-  },
-  teacherDashboard: (courseId) =>
-    apiRequest(`/analytics/course/${courseId}/teacher-dashboard`),
-  exportCsv: (courseId) =>
-    apiRequest(`/analytics/course/${courseId}/teacher-export`, { rawText: true }),
+  studentOverview: () => apiRequest("/analytics/student/overview"),
+  studentDashboard: (courseId, params = {}) =>
+    apiRequest(`/analytics/course/${courseId}/student-dashboard${buildQueryString(params)}`),
+  activities: (courseId, params = {}) =>
+    apiRequest(`/analytics/course/${courseId}/activities${buildQueryString(params)}`),
+  teacherDashboard: (courseId, params = {}) =>
+    apiRequest(`/analytics/course/${courseId}/teacher-dashboard${buildQueryString(params)}`),
+  exportCsv: (courseId, params = {}) =>
+    apiRequest(`/analytics/course/${courseId}/teacher-export${buildQueryString(params)}`, {
+      rawText: true,
+    }),
 };
 
 export const recommendationsApi = {

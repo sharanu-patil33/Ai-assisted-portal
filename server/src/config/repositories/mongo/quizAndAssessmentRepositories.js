@@ -142,11 +142,24 @@ class QuestionRepository {
   }
 }
 
+function buildDateRangeFilter({ fromDate = null, toDate = null } = {}) {
+  const range = {};
+  if (fromDate) {
+    const d = fromDate instanceof Date ? fromDate : new Date(fromDate);
+    if (Number.isFinite(d.getTime())) range.$gte = d;
+  }
+  if (toDate) {
+    const d = toDate instanceof Date ? toDate : new Date(toDate);
+    if (Number.isFinite(d.getTime())) range.$lte = d;
+  }
+  return Object.keys(range).length > 0 ? range : null;
+}
+
 class QuizAttemptRepository {
   async listByStudentAndCourse(
     studentId,
     courseId,
-    { topicId = null, limit, offset } = {},
+    { topicId = null, difficulty = null, fromDate = null, toDate = null, limit, offset } = {},
     options = {}
   ) {
     requireCourseId(courseId, "attempts.listByStudentAndCourse");
@@ -157,6 +170,9 @@ class QuizAttemptRepository {
     try {
       const query = { courseId: courseOid, studentId: studentOid };
       if (topicId) query.topicId = String(topicId);
+      if (difficulty) query.difficulty = String(difficulty);
+      const dateRange = buildDateRangeFilter({ fromDate, toDate });
+      if (dateRange) query.submittedAt = dateRange;
 
       const page = resolvePagination({ limit, offset });
       let q = QuizAttempt.find(query).sort({ submittedAt: -1 });
@@ -170,7 +186,11 @@ class QuizAttemptRepository {
     }
   }
 
-  async listByCourse(courseId, { topicId = null, limit, offset } = {}, options = {}) {
+  async listByCourse(
+    courseId,
+    { topicId = null, studentId = null, difficulty = null, fromDate = null, toDate = null, limit, offset } = {},
+    options = {}
+  ) {
     requireCourseId(courseId, "attempts.listByCourse");
     ensureMongoConnected("attempts.listByCourse");
     const courseOid = toQueryObjectId(courseId);
@@ -178,6 +198,14 @@ class QuizAttemptRepository {
     try {
       const query = { courseId: courseOid };
       if (topicId) query.topicId = String(topicId);
+      if (difficulty) query.difficulty = String(difficulty);
+      if (studentId) {
+        const studentOid = toQueryObjectId(studentId);
+        if (!studentOid) return [];
+        query.studentId = studentOid;
+      }
+      const dateRange = buildDateRangeFilter({ fromDate, toDate });
+      if (dateRange) query.submittedAt = dateRange;
 
       const page = resolvePagination({ limit, offset });
       let q = QuizAttempt.find(query).sort({ submittedAt: -1 });

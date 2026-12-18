@@ -1,6 +1,7 @@
 // server/src/app.js
 // Layer 2: Express Application Composition Root (Security Headers, CORS Allowlist, Rate Limiters, Routes)
 
+const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 
@@ -10,6 +11,7 @@ const { errorHandler } = require("./middleware/errorHandler");
 const { securityHeaders } = require("./middleware/securityHeaders");
 const { createRateLimiter } = require("./middleware/rateLimiter");
 const { AuthorizationError } = require("./models/domainErrors");
+const { getMongoStatus } = require("./config/mongoConnection");
 const {
   enqueueIngestionJob,
   processIngestionJob,
@@ -46,6 +48,10 @@ function parseAllowedOrigins(options = {}) {
   return new Set([
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
   ]);
@@ -74,6 +80,12 @@ function createApp(customStore = null, options = {}) {
   const authMiddleware = createAuthMiddleware(adapters);
   const allowedOrigins = parseAllowedOrigins(options);
 
+  app.use((req, res, next) => {
+    const requestId = crypto.randomUUID();
+    req.requestId = requestId;
+    res.setHeader("X-Request-Id", requestId);
+    next();
+  });
   app.use(securityHeaders);
   app.use(
     cors({
@@ -100,10 +112,25 @@ function createApp(customStore = null, options = {}) {
   });
 
   app.get("/api/health", (_req, res) => {
-    res.json({
+    const driver = adapters.repos.driver || "local";
+    if (driver === "mongo") {
+      const mongo = getMongoStatus();
+      const healthy = mongo.readyState === 1;
+      return res.status(healthy ? 200 : 503).json({
+        status: healthy ? "ok" : "degraded",
+        architecture: "5-layer-modular",
+        persistenceDriver: driver,
+        dbConnected: healthy,
+        dbState: mongo.stateName,
+        aiProvider: adapters.aiProviderName || "deterministic",
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return res.json({
       status: "ok",
       architecture: "5-layer-modular",
-      persistenceDriver: adapters.repos.driver || "local",
+      persistenceDriver: driver,
+      dbConnected: null,
       aiProvider: adapters.aiProviderName || "deterministic",
       timestamp: new Date().toISOString(),
     });
@@ -122,9 +149,21 @@ function createApp(customStore = null, options = {}) {
   app.use("/api/feedback", createFeedbackRoutes(adapters, authMiddleware));
   app.use("/api/notifications", createNotificationRoutes(adapters, authMiddleware));
 
-  app.use((_req, res) => {
+  app.use((req, res) => {
+    const requestId = req.requestId || crypto.randomUUID();
+    const message = "The requested resource could not be found.";
     res.status(404).json({
-      error: { code: "NOT_FOUND", message: "API endpoint not found", details: null },
+      success: false,
+      code: "ROUTE_NOT_FOUND",
+      message,
+      requestId,
+      error: {
+        code: "NOT_FOUND",
+        reasonCode: "ROUTE_NOT_FOUND",
+        message,
+        details: null,
+        requestId,
+      },
     });
   });
 

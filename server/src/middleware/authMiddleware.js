@@ -34,7 +34,9 @@ function createAuthMiddleware(adapters) {
           );
           return next(
             new AuthorizationError(
-              `Role "${req.user.role}" is not permitted to access this resource`
+              "You don't have permission to perform this action.",
+              null,
+              "UNAUTHORIZED_ACCESS"
             )
           );
         }

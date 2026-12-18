@@ -70,8 +70,15 @@ async function generateRecommendations(courseId, user, repos) {
     return [];
   }
 
-  const masteryList = await computeTopicMasteryForStudent(course, user.id, repos);
-  const materials = await repos.materials.listByCourse(courseId, { includeHidden: false });
+  const [studentAttempts, studentActivities, materials] = await Promise.all([
+    repos.attempts.listByStudentAndCourse(user.id, courseId),
+    repos.activities.listByStudentAndCourse(user.id, courseId),
+    repos.materials.listByCourse(courseId, { includeHidden: false }),
+  ]);
+  const masteryList = await computeTopicMasteryForStudent(course, user.id, repos, {
+    preloadedAttempts: studentAttempts,
+    preloadedActivities: studentActivities,
+  });
   const masteryById = new Map(masteryList.map((m) => [m.topicId, m]));
   const cycleTopicIds = detectPrerequisiteCycle(masteryById);
 
@@ -89,7 +96,12 @@ async function generateRecommendations(courseId, user, repos) {
   async function buildRecEntry(topicItem, recommendationType, unmetPrereqs = [], dependents = []) {
     const linkedMaterial = resolveTopicMaterial(topicItem.topicId);
     const adaptive = await determineAdaptiveDifficulty(
-      { courseId, topicId: topicItem.topicId, studentId: user.id },
+      {
+        courseId,
+        topicId: topicItem.topicId,
+        studentId: user.id,
+        preloadedAttempts: studentAttempts,
+      },
       repos
     );
 

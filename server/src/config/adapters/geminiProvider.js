@@ -38,11 +38,12 @@ function classifyGeminiError(err) {
   if (err.name === "AbortError" || /timed out|timeout|ABORTED/i.test(msg)) {
     return {
       retryable: false,
-      category: "TIMEOUT",
+      reasonCode: "TIMEOUT",
       error: new InfrastructureError(
-        "Gemini AI request timed out. Please try again shortly.",
+        "The AI request took too long. Please try again.",
         { category: "TIMEOUT" },
-        504
+        504,
+        "AI_TIMEOUT"
       ),
     };
   }
@@ -57,9 +58,10 @@ function classifyGeminiError(err) {
       retryable: false,
       category: "AUTH_INVALID",
       error: new InfrastructureError(
-        "Gemini AI authentication failed. Check server GEMINI_API_KEY configuration.",
+        "AI service is temporarily unavailable. Please try again later.",
         { category: "AUTH_INVALID" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       ),
     };
   }
@@ -70,9 +72,10 @@ function classifyGeminiError(err) {
       retryable: false,
       category: "QUOTA_EXCEEDED",
       error: new InfrastructureError(
-        "Gemini AI quota exhausted. Try again later or verify billing limits.",
+        "AI service is temporarily unavailable. Please try again later.",
         { category: "QUOTA_EXCEEDED" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       ),
     };
   }
@@ -83,9 +86,10 @@ function classifyGeminiError(err) {
       retryable: true,
       category: "RATE_LIMIT",
       error: new InfrastructureError(
-        "Gemini AI service is temporarily rate-limited. Please retry in a moment.",
+        "AI service is busy right now. Please wait a moment and try again.",
         { category: "RATE_LIMIT" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       ),
     };
   }
@@ -103,9 +107,10 @@ function classifyGeminiError(err) {
       retryable: true,
       category: "UPSTREAM_TRANSIENT",
       error: new InfrastructureError(
-        "Gemini AI service is temporarily unavailable.",
+        "AI service is temporarily unavailable. Please try again later.",
         { category: "UPSTREAM_TRANSIENT" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       ),
     };
   }
@@ -116,9 +121,10 @@ function classifyGeminiError(err) {
       retryable: false,
       category: "MODEL_NOT_FOUND",
       error: new InfrastructureError(
-        "Configured Gemini model is unavailable. Verify GEMINI_MODEL configuration.",
+        "AI service is temporarily unavailable. Please try again later.",
         { category: "MODEL_NOT_FOUND" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       ),
     };
   }
@@ -128,7 +134,7 @@ function classifyGeminiError(err) {
     return {
       retryable: false,
       category: "INVALID_REQUEST",
-      error: new ValidationError("Invalid request sent to Gemini AI provider"),
+      error: new ValidationError("Unable to process this AI request. Please rephrase and try again."),
     };
   }
 
@@ -136,9 +142,10 @@ function classifyGeminiError(err) {
     retryable: false,
     category: "PROVIDER_ERROR",
     error: new InfrastructureError(
-      "Gemini AI service failed to process the request.",
+      "AI service is temporarily unavailable. Please try again later.",
       { category: "PROVIDER_ERROR" },
-      503
+      503,
+      "AI_SERVICE_UNAVAILABLE"
     ),
   };
 }
@@ -159,18 +166,20 @@ function parseJsonResponse(rawText) {
   const cleaned = stripJsonCodeFences(rawText);
   if (!cleaned) {
     throw new InfrastructureError(
-      "Gemini AI returned an empty response",
+      "AI service is temporarily unavailable. Please try again later.",
       { category: "MALFORMED_OUTPUT" },
-      503
+      503,
+      "AI_SERVICE_UNAVAILABLE"
     );
   }
   try {
     return JSON.parse(cleaned);
   } catch (_err) {
     throw new InfrastructureError(
-      "Gemini AI returned invalid JSON output",
+      "AI service is temporarily unavailable. Please try again later.",
       { category: "MALFORMED_JSON" },
-      503
+      503,
+      "AI_SERVICE_UNAVAILABLE"
     );
   }
 }
@@ -190,9 +199,10 @@ function createGeminiProvider(options = {}, env = process.env) {
   function getClient() {
     if (!cfg.hasApiKey && !options.client) {
       throw new InfrastructureError(
-        "GEMINI_API_KEY is not configured on the backend",
+        "AI service is temporarily unavailable. Please try again later.",
         { category: "MISSING_KEY" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       );
     }
     if (!cachedClient) {

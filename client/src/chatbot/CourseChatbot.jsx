@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { assistantApi, feedbackApi } from "../services/platformService";
+import { getFriendlyErrorMessage } from "../services/errorMessages";
 
 export default function CourseChatbot({ course, suggestedPrompt = null, onActivityLogged }) {
   const [history, setHistory] = useState([]);
@@ -33,7 +34,7 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
       const res = await assistantApi.history(course.id);
       setHistory(res.history || []);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "chatbot"));
     }
   }
 
@@ -65,7 +66,7 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
       setQuestion("");
       if (onActivityLogged) onActivityLogged();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "chatbot"));
     } finally {
       setLoading(false);
     }
@@ -86,10 +87,14 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
         if (mode === "follow_up") setFollowUpText("");
         if (onActivityLogged) onActivityLogged();
       } else {
-        setError(res.reason || "Follow-up could not be answered from course material.");
+        setError(
+          res.reason
+            ? getFriendlyErrorMessage(res.reason, "chatbot")
+            : "Follow-up could not be answered from course material."
+        );
       }
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "chatbot"));
     } finally {
       setLoading(false);
     }
@@ -112,7 +117,7 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
       );
       setFlaggingMsgId(null);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "feedback"));
     }
   }
 
@@ -126,7 +131,7 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
       setFlagStatus("");
       setFlaggingMsgId(null);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "chatbot"));
     } finally {
       setClearing(false);
     }

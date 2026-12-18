@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import { Plus, BookPlus, UserPlus } from "lucide-react";
 import { coursesApi } from "../services/platformService";
+import { getFriendlyErrorMessage } from "../services/errorMessages";
 
 export default function CourseManagerPanel({ user, courses, onRefreshCourses, onSelectCourse }) {
   const [courseCode, setCourseCode] = useState("");
@@ -28,7 +29,7 @@ export default function CourseManagerPanel({ user, courses, onRefreshCourses, on
       setCourseCode("");
       await onRefreshCourses(res.course.id);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "course"));
     }
   }
 
@@ -40,7 +41,7 @@ export default function CourseManagerPanel({ user, courses, onRefreshCourses, on
       setNotice(`Enrolled in ${res.course.title}!`);
       await onRefreshCourses(res.course.id);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "course"));
     }
   }
 
@@ -64,7 +65,7 @@ export default function CourseManagerPanel({ user, courses, onRefreshCourses, on
       setInitialTopic("");
       await onRefreshCourses(res.course.id);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "course"));
     }
   }
 

@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { ShieldCheck, UserPlus } from "lucide-react";
 import { authApi } from "../services/platformService";
+import { getFriendlyErrorMessage } from "../services/errorMessages";
 
 export default function AdminPanel({ currentUser = null }) {
   const [users, setUsers] = useState([]);
@@ -23,7 +24,7 @@ export default function AdminPanel({ currentUser = null }) {
       setUsers(uRes.users || []);
       setLogs(lRes.logs || []);
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "admin"));
     }
   }
 
@@ -48,7 +49,7 @@ export default function AdminPanel({ currentUser = null }) {
       setNewPassword("");
       await load();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "admin"));
     }
   }
 
@@ -59,7 +60,7 @@ export default function AdminPanel({ currentUser = null }) {
       await authApi.updateUser(userId, { role });
       await load();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "admin"));
     }
   }
 
@@ -70,7 +71,7 @@ export default function AdminPanel({ currentUser = null }) {
       await authApi.updateUser(user.id, { active: !user.active });
       await load();
     } catch (err) {
-      setError(err.message);
+      setError(getFriendlyErrorMessage(err, "admin"));
     }
   }
 
@@ -138,6 +139,7 @@ export default function AdminPanel({ currentUser = null }) {
         <h3 style={{ margin: "0 0 12px", fontSize: "1.02rem", color: "var(--navy)", display: "flex", alignItems: "center", gap: 7 }}>
           <ShieldCheck size={18} color="var(--blue)" /> Platform Accounts & Role Management
         </h3>
+        <div className="table-responsive">
         <table className="table">
           <thead>
             <tr>
@@ -188,6 +190,7 @@ export default function AdminPanel({ currentUser = null }) {
             })}
           </tbody>
         </table>
+        </div>
       </div>
 
       <div className="card">
@@ -199,6 +202,7 @@ export default function AdminPanel({ currentUser = null }) {
             No audit events recorded in this session yet.
           </p>
         ) : (
+          <div className="table-responsive">
           <table className="table">
             <thead>
               <tr>
@@ -221,6 +225,7 @@ export default function AdminPanel({ currentUser = null }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

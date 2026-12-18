@@ -9,6 +9,8 @@ const {
   AuthorizationError,
   ConflictError,
   NotFoundError,
+  StudentNotFoundError,
+  TeacherNotFoundError,
 } = require("../../models/domainErrors");
 
 const ALLOWED_ROLES = new Set(["Student", "Teacher", "Admin"]);
@@ -92,12 +94,20 @@ function signToken(user, secretOverride = null) {
 
 function verifyToken(token, secretOverride = null) {
   if (!token || typeof token !== "string" || !token.includes(".")) {
-    throw new AuthenticationError("Invalid or missing authentication token");
+    throw new AuthenticationError(
+      "Please sign in to continue.",
+      null,
+      "AUTHENTICATION_REQUIRED"
+    );
   }
   const secret = secretOverride || resolveTokenSecret();
   const [encoded, signature] = token.split(".");
   if (!encoded || !signature) {
-    throw new AuthenticationError("Invalid or missing authentication token");
+    throw new AuthenticationError(
+      "Please sign in to continue.",
+      null,
+      "AUTHENTICATION_REQUIRED"
+    );
   }
   const expected = crypto
     .createHmac("sha256", secret)
@@ -107,18 +117,30 @@ function verifyToken(token, secretOverride = null) {
   const sigBuf = Buffer.from(signature);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    throw new AuthenticationError("Invalid token signature");
+    throw new AuthenticationError(
+      "Your session is invalid. Please log in again.",
+      null,
+      "SESSION_INVALID"
+    );
   }
 
   let payload;
   try {
     payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
   } catch (_err) {
-    throw new AuthenticationError("Malformed token payload");
+    throw new AuthenticationError(
+      "Your session is invalid. Please log in again.",
+      null,
+      "SESSION_INVALID"
+    );
   }
 
   if (!payload || typeof payload.exp !== "number" || Date.now() > payload.exp) {
-    throw new AuthenticationError("Session token expired");
+    throw new AuthenticationError(
+      "Your session has expired. Please log in again.",
+      null,
+      "SESSION_EXPIRED"
+    );
   }
   return payload;
 }
@@ -132,12 +154,20 @@ async function authenticateSession(token, repos, secretOverride = null) {
   const payload = verifyToken(token, secretOverride);
   const user = await repos.users.findById(payload.sub);
   if (!user || user.active === false) {
-    throw new AuthenticationError("Account is inactive or no longer exists");
+    throw new AuthenticationError(
+      "Your account is currently unavailable. Please contact an administrator.",
+      null,
+      "ACCOUNT_UNAVAILABLE"
+    );
   }
   const currentVersion = Number(user.tokenVersion) || 1;
   const tokenVer = Number(payload.ver) || 1;
   if (tokenVer !== currentVersion) {
-    throw new AuthenticationError("Session token has been revoked");
+    throw new AuthenticationError(
+      "Your session has expired. Please log in again.",
+      null,
+      "SESSION_EXPIRED"
+    );
   }
   return sanitizeUser(user);
 }
@@ -250,7 +280,7 @@ async function loginUser({ email, password }, repos) {
       targetId: normalizedEmail,
       details: { reason: "INVALID_CREDENTIALS" },
     });
-    throw new AuthenticationError("Invalid email or password");
+    throw new AuthenticationError("Invalid email or password.", null, "INVALID_CREDENTIALS");
   }
   if (user.active === false) {
     await createAuditEntry(repos, {
@@ -259,7 +289,11 @@ async function loginUser({ email, password }, repos) {
       targetId: user.id,
       details: { role: user.role },
     });
-    throw new AuthorizationError("This account has been deactivated by an administrator");
+    throw new AuthorizationError(
+      "Your account is currently unavailable. Please contact an administrator.",
+      null,
+      "ACCOUNT_UNAVAILABLE"
+    );
   }
   await createAuditEntry(repos, {
     action: "LOGIN_SUCCEEDED",
@@ -303,7 +337,9 @@ async function updateUserAdmin(userId, { role, active }, actor, repos) {
   }
   const target = await repos.users.findById(userId);
   if (!target) {
-    throw new NotFoundError("User not found");
+    if (role === "Student") throw new StudentNotFoundError();
+    if (role === "Teacher") throw new TeacherNotFoundError();
+    throw new NotFoundError("User account not found.", null, "USER_NOT_FOUND");
   }
 
   if (target.id === actor.id) {

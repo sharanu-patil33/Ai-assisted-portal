@@ -1,283 +1,168 @@
 # AI-Assisted Personalized Learning System for Engineering Courses
 
-## 1. Project Overview
+**Repository:** `https://github.com/sharanu-patil33/Ai-assisted-portal`  
+**Working Branch:** `abhi`  
 
-The **AI-Assisted Personalized Learning System** is designed to help engineering students understand their course subjects through AI-generated explanations based only on uploaded course materials.
-
-The system allows students to access learning materials, ask questions in natural language, receive simplified explanations, practice quizzes, track their learning progress and identify areas that need improvement.
-
-Unlike general AI chatbots, this system focuses on providing answers grounded in approved course materials, along with relevant source file and page references.
-
-## 2. Problem Statement
-
-Engineering students often find it difficult to understand complex concepts using traditional learning materials. They may have to search through multiple PDFs, presentations and notes to find answers to their questions.
-
-Existing general-purpose AI tools may also provide information beyond the prescribed syllabus, making it difficult for students to identify whether an answer is relevant to their course.
-
-This project aims to provide a personalized learning environment where students can learn, practice and track their progress using their approved course materials.
-
-## 3. Objectives
-
-- Provide AI-generated explanations based on uploaded course materials.
-- Allow students to ask questions using natural language.
-- Extract and index content from different document formats.
-- Display source file names and page references with AI answers.
-- Generate quizzes to improve conceptual understanding.
-- Analyse student performance and identify learning gaps.
-- Recommend relevant topics based on student performance.
-- Provide dashboards for students and teachers.
-
-## 4. Key Features
-
-### AI-Assisted Learning
-- Ask questions related to uploaded course materials.
-- Generate explanations using approved learning resources.
-- Simplify complex concepts.
-- Provide detailed explanations and relevant examples.
-- Support follow-up questions with conversation context.
-
-### Course Material Management
-- Upload PDF, DOCX, PPTX and TXT documents.
-- Extract text from uploaded documents.
-- Support OCR for scanned PDF materials.
-- Organize materials based on courses, units and topics.
-- Manage updated document versions.
-
-### Source-Based Answering
-- Display source document names.
-- Provide relevant PDF page references.
-- Avoid generating unsupported answers.
-- Identify questions outside the available course material.
-- Prevent retrieval across unauthorized courses.
-
-### Quiz and Assessment
-- Generate quizzes based on course materials.
-- Allow students to attempt quizzes.
-- Evaluate submitted answers.
-- Display scores and feedback.
-- Support adaptive quiz difficulty.
-
-### Personalized Learning
-- Track student learning activities.
-- Analyse topic-wise performance.
-- Identify weak and strong areas.
-- Recommend topics for improvement.
-- Monitor learning progress through dashboards.
-
-### Student and Teacher Dashboards
-- Student learning progress.
-- Quiz performance and mastery tracking.
-- Course and topic management.
-- Teacher monitoring and review.
-- Learning activity reports.
-
-## 5. Functional Modules
-
-The system is organized into the following major modules:
-
-| Module | Responsibility |
-|---|---|
-| User Management | Registration, login and role-based access |
-| Course Management | Courses, units, topics and enrollment |
-| Material Management | Upload, update and delete learning materials |
-| Document Processing | Text extraction, OCR and indexing |
-| AI Learning Assistant | Question answering and grounded explanations |
-| Source Reference | File and page-level citations |
-| Quiz Management | Quiz generation and question management |
-| Assessment | Quiz attempts, grading and feedback |
-| Learning Analytics | Performance and mastery tracking |
-| Recommendation Engine | Personalized topic recommendations |
-| Dashboard | Student and teacher progress visualization |
-| Feedback and Review | Student feedback and teacher review |
-
-## 6. AI-Assisted Learning Workflow
-
-1. Teacher uploads approved course materials.
-2. System extracts text from the uploaded documents.
-3. Extracted content is divided into meaningful sections and indexed.
-4. Student selects a course and asks a question.
-5. System retrieves relevant content from the selected course.
-6. AI generates an explanation using the retrieved course material.
-7. Answer is displayed with source file and page references.
-8. Student can request simpler explanations, detailed explanations or follow-up answers.
-
-**Important:** AI-generated explanations are restricted to the uploaded approved course material.
-
-## 7. System Architecture
-
-The project follows a modular architecture with the following layers:
-
-- **Presentation Layer:** Student and teacher interfaces.
-- **Authentication Layer:** User identity and access management.
-- **Course Management Layer:** Courses, enrollment, units and topics.
-- **Document Processing Layer:** Extraction, OCR and indexing.
-- **AI Processing Layer:** Retrieval, question answering and explanation generation.
-- **Assessment Layer:** Quiz generation, attempts and grading.
-- **Analytics Layer:** Performance analysis and learning-gap identification.
-- **Recommendation Layer:** Personalized learning suggestions.
-- **Reporting Layer:** Dashboards, reports and feedback.
-
-## 8. Technology Stack
-
-The exact technologies should be updated according to the tools and frameworks used in the final implementation.
-
-| Component | Technology |
-|---|---|
-| Frontend | To be specified |
-| Backend | To be specified |
-| Database | To be specified |
-| AI / LLM | To be specified |
-| Document Processing | To be specified |
-| OCR | To be specified |
-| Vector Search / Indexing | To be specified |
-| Testing | To be specified |
-| Version Control | Git and GitHub |
-
-## 9. Testing Approach
-
-The system is tested using three major software testing techniques:
-
-### Equivalence Partitioning (EP)
-Tests valid and invalid input categories to verify the expected system behaviour.
-
-### Boundary Value Analysis (BVA)
-Tests minimum, maximum and values around configured limits.
-
-### Error Analysis (EA)
-Tests unexpected inputs, processing failures, security issues and recovery scenarios.
-
-For the AI-Assisted Learning and Question Answering requirements (FR-07 to FR-12), the prepared test suite contains:
-
-| Testing Technique | Test Cases |
-|---|---:|
-| Equivalence Partitioning | 36 |
-| Boundary Value Analysis | 8 |
-| Error Analysis | 14 |
-| **Total** | **58** |
-
-Testing also includes integration and regression testing to verify that different modules work correctly together.
-
-## 10. Project Structure
-
-The following is a suggested repository organization. Update folder and file names to match the actual implementation.
-
-```text
-AI-Assisted-Learning-System/
-│
-├── frontend/
-│
-├── backend/
-│
-├── tests/
-│   ├── test_document_processing.py
-│   ├── test_question_answering.py
-│   ├── test_ai_responses.py
-│   └── test_citations.py
-│
-├── documentation/
-│   ├── SRS/
-│   ├── Test-Cases/
-│   └── Reports/
-│
-├── README.md
-└── requirements.txt
-```
-
-## 11. Installation and Execution
-
-Clone the repository:
-
-```bash
-git clone <repository-url>
-cd AI-Assisted-Learning-System
-```
-
-Install the required dependencies according to the project's backend and frontend configuration.
-
-For a Python backend with a requirements file:
-
-```bash
-pip install -r requirements.txt
-```
-
-Configure the required environment variables and database connection.
-
-Start the backend and frontend using the commands defined in their respective project configurations.
-
-## 12. Team Collaboration
-
-The project follows a collaborative development and testing approach.
-
-- Developers are responsible for implementing assigned functional modules.
-- Testers prepare test cases and automated test scripts.
-- GitHub is used for source-code management and collaboration.
-- Integration testing is performed after combining the modules.
-- Identified defects are reported, corrected and retested.
-
-## 13. Expected Outcome
-
-The expected outcome is an AI-assisted learning platform that helps engineering students understand their prescribed subjects through course-material-based explanations, interactive assessments and personalized learning recommendations.
-
-The system aims to make learning more accessible, structured and focused on individual student needs.
-
-## 14. Future Enhancements
-
-- Support additional document formats.
-- Improve multilingual learning support.
-- Introduce advanced learning analytics.
-- Enhance personalized learning recommendations.
-- Provide additional interactive learning activities.
-
-## 15. Contributors
-
-**Project Team:** 4 Members
-
-| Member | Responsibility |
-|---|---|
-| Member 1 | Development |
-| Member 2 | Development |
-| Member 3 | Testing |
-| Member 4 | Testing |
+An engineering education platform implementing a **5-Layer Modular Architecture (ADR-001 to ADR-017)** with course-isolated Retrieval-Augmented Generation (RAG) powered by **Google Gemini**, adaptive MCQ assessments, time-decayed topic mastery analytics (`v2.0`), prerequisite-aware study recommendations, interactive SVG visualizations, and persistent storage across **LocalStore** and **MongoDB 9.0.4 (`rs0`) + Mongoose**.
 
 ---
 
-**Project:** AI-Assisted Personalized Learning System for Engineering Courses
+## 1. Verified Technology Stack
 
-**Repository:** AI-Assisted-Learning-System
+| Component | Technology & Version | Role |
+| :--- | :--- | :--- |
+| **Frontend** | React `18.3.1`, Vite `5.4.21`, Lucide React `0.460.0` | Academic UI, SVG analytics charts, print-to-PDF reports |
+| **Backend** | Node.js (CommonJS), Express `4.21.2`, Multer `1.4.5-lts.1` | 5-layer REST API, RBAC, security headers, async worker |
+| **Database** | MongoDB Server `9.0.4` (`rs0` on `127.0.0.1:27018`), Mongoose `9.13.6` | 17 collections, 31 non-TTL indexes, ACID transactions, LocalStore fallback |
+| **AI / RAG** | `@google/genai` `3.10.0` (`gemini-3.5-flash-lite` configured) | Course-grounded explanations, page citations, AI MCQ generation |
+| **Testing** | Node.js built-in test runner (`node --test`), `npm audit`, Vite build | `45` backend tests + `80` AI adapter tests (no Playwright/Cypress installed) |
 
+---
 
-# AI-Assisted Personalized Learning System
+## 2. Architecture & Folder Structure
 
-An engineering education platform implementing the **5-Layer Modular Architecture** (Lab 3 ADRs) and **Verified Layer 3 Domain Services** for FR-07 to FR-12 (Lab 4).
+The codebase strictly preserves the Lab 3 downward-only 5-layer architecture (`ADR-001`):
 
-## Architecture Overview (ADR-001 to ADR-005)
+```text
+AI-Personalized-Learning/
+├── client/                              # Layer 1: Presentation (React + Vite)
+│   └── src/
+│       ├── components/                  # AnalyticsCharts.jsx, CourseManagerPanel.jsx, CourseMaterialsPanel.jsx, Layout.jsx
+│       ├── pages/                       # LoginPage.jsx, CourseWorkspacePage.jsx
+│       ├── dashboards/                  # StudentDashboard.jsx, TeacherDashboard.jsx, AdminPanel.jsx
+│       ├── chatbot/                     # CourseChatbot.jsx
+│       ├── quizzes/                     # QuizWorkspace.jsx
+│       └── services/                    # apiClient.js, platformService.js (calls Layer 2 APIs only)
+├── server/                              # Layers 2–5: Node.js CommonJS Backend
+│   ├── src/
+│   │   ├── app.js                       # Express composition root (CORS, Helmet-style headers, rate limiters, /api/health)
+│   │   ├── server.js                    # Startup lifecycle, MongoDB connect check, graceful socket drain
+│   │   ├── config/                      # Layer 4–5: adapters/, repositories/ (local + 17 mongo models/repos), mongoConnection.js, store.js
+│   │   ├── models/                      # DomainError hierarchy (ValidationError, AuthenticationError, InfrastructureError, ...)
+│   │   ├── middleware/                  # authenticate/requireRole, asyncHandler, errorHandler, rateLimiter, securityHeaders
+│   │   ├── modules/                     # Layer 2 routes & Layer 3 domain services:
+│   │   │   ├── auth/                    # Login, Student-only register, Admin provisioning, token revocation
+│   │   │   ├── courses/                 # Courses, units, topics, enrolment, DAG cycle validation
+│   │   │   ├── materials/               # Uploads (magic-byte verified), versioning, visibility, read cooldown
+│   │   │   ├── ingestion/               # Verified Lab 4 ingestAndIndexMaterial + async job orchestration
+│   │   │   ├── ai-assistant/            # Verified Lab 4 RAG functions + injection guards + conversation history
+│   │   │   ├── quizzes/                 # AI MCQ generation, Teacher review/approval, adaptive quiz builder
+│   │   │   ├── assessment/              # Graded attempt submission, option-order grading, attempt history
+│   │   │   ├── analytics/               # Mastery v2.0, student overview, batch teacher analytics, formula-safe CSV
+│   │   │   ├── recommendations/         # DAG prerequisite & weak-topic recommender
+│   │   │   ├── feedback/                # Student flagging & Teacher review workflow
+│   │   │   └── notifications/           # Revision reminder cooldown dedupKey notifications
+│   │   └── workers/                     # Background ingestion worker & revision reminder sweep
+│   └── test/                            # Phase 2–7 & Lab 4 automated backend tests
+├── ai-assistant-tests/                  # 80-case EP/BVA/EA/DT/SEC/NF AI assistant verification suite
+├── docs/                                # Architecture, DB schema/indexes, security & Phase 0–7 engineering reports
+└── README.md
+```
 
-- **Layer 1 (`client/`)**: React + Vite academic UI. Contains no business rules; communicates with Layer 2 exclusively via `client/src/services/`.
-- **Layer 2 (`server/src/middleware/` & module controllers/routes)**: Request/file validation, centralized authentication & RBAC (`Student`, `Teacher`, `Admin`), course enrolment/ownership checks, and domain-error-to-JSON mapping.
-- **Layer 3 (`server/src/modules/*/service`)**: Pure domain modules (`auth`, `courses`, `materials`, `ingestion`, `ai-assistant`, `quizzes`, `assessment`, `analytics`, `recommendations`, `feedback`, `notifications`). Never imports Express, `req`/`res`, DB drivers, or external AI/OCR SDKs.
-- **Layer 4 (`server/src/config/adapters.js` & module adapters)**: Replaceable interfaces for persistence, course-scoped retrieval index, text extraction, OCR, LLM generation, and background job queue. Enforces `courseId` isolation on every query/retrieval (ADR-003).
-- **Layer 5 (`server/src/config/store.js`)**: Zero-config local in-memory + JSON persistence store seeded with sample engineering courses, materials, and users.
-- **Background Workers (`server/src/workers/`)**: Asynchronous material ingestion, OCR, indexing, and analytics refresh calling Layer 3 services only with tracked job state (`PENDING`, `INDEXED`, `FAILED`) and retry safety (ADR-002).
+---
 
-## Quick Start
+## 3. Installation & Environment Setup
 
-1. Install dependencies:
-   ```bash
-   npm --prefix server install
-   npm --prefix client install
-   ```
-2. Run both server (`http://localhost:5000`) and client (`http://localhost:5173`):
-   ```bash
-   npm run dev
-   ```
-3. Run Lab 4 & architecture verification tests:
-   ```bash
-   npm test
-   ```
+### Prerequisites
+- **Node.js** `>= 20` (tested on Node `v24.14.0`) and `npm`
+- **MongoDB Community Server** (`9.0.4` configured on standalone dev port `27018`, replica set `rs0`) — optional if running `PERSISTENCE_DRIVER=local`
 
-## Demo Accounts
+### Step 1: Install Dependencies
+```bash
+npm --prefix server install
+npm --prefix client install
+```
 
-- **Student**: `student@edu.local` / `Student@123` (also `ananya@edu.local` / `Student@123`)
-- **Teacher**: `teacher@edu.local` / `Teacher@123`
-- **Admin**: `admin@edu.local` / `Admin@123`
+### Step 2: Configure Backend Environment (`server/.env`)
+Copy `server/.env.example` to `server/.env` and replace placeholder secrets locally (**never commit `server/.env`**):
 
+| Variable | Description | Placeholder / Dev Value |
+| :--- | :--- | :--- |
+| `PORT` | Backend HTTP port | `5000` |
+| `NODE_ENV` | Runtime environment (`development` / `production`) | `development` |
+| `PERSISTENCE_DRIVER` | `local` (JSON store) or `mongo` (MongoDB `rs0`) | `mongo` |
+| `MONGODB_URI` | Local MongoDB replica set URI (dev only) | `mongodb://127.0.0.1:27018/ai_personalized_learning?replicaSet=rs0` |
+| `MONGO_DB_NAME` | Target database name | `ai_personalized_learning` |
+| `AUTH_SECRET` | **Mandatory >= 32-char signing secret** (fail-fast if omitted) | `<replace-with-32-plus-char-hex-secret>` |
+| `CORS_ORIGIN` | Allowed frontend origins (comma-separated) | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174` |
+| `FILE_STORAGE_DIR` | External binary upload root (`ADR-012`) | `./uploads` |
+| `AI_PROVIDER` | `gemini` or `deterministic` (offline test mode) | `gemini` |
+| `GEMINI_API_KEY` | Google Gemini API key (backend only) | `<replace-with-your-gemini-api-key>` |
+| `GEMINI_MODEL` | Gemini model identifier | `gemini-3.5-flash-lite` |
+| `GEMINI_TIMEOUT_MS` | Interactive Gemini request timeout (ms) | `12000` |
+| `GEMINI_MAX_RETRIES` | Transient upstream retry cap | `2` |
+| `AI_RELEVANCE_THRESHOLD` | Server-enforced RAG chunk relevance floor (`[0.05..0.95]`) | `0.15` |
+
+---
+
+## 4. Running the Application
+
+### Option A: Start Local MongoDB Development Instance (`27018`, `rs0`)
+*Note: Leaves any existing Windows MongoDB service on port `27017` (e.g., PatentFind) completely untouched.*
+```powershell
+& "C:\Program Files\MongoDB\Server\9.0\bin\mongod.exe" --port 27018 --bind_ip 127.0.0.1 --replSet rs0 --dbpath "C:\Users\SATISH\mongodb-ai-learning\data" --logpath "C:\Users\SATISH\mongodb-ai-learning\log\mongod.log"
+```
+
+### Option B: Start Backend & Frontend
+From the repository root:
+```bash
+npm run dev
+```
+Or run separately:
+```bash
+npm --prefix server run dev      # Express API on http://localhost:5000
+npm --prefix client run dev      # Vite React app on http://localhost:5173 (proxies /api -> :5000)
+```
+Verify API & DB health at: `GET http://localhost:5000/api/health`
+
+### Seeded Development Accounts (`development` login helper)
+- **Student:** `student@edu.local` / `Student@123` (also `ananya@edu.local` / `Student@123`)
+- **Teacher:** `teacher@edu.local` / `Teacher@123`
+- **Admin:** `admin@edu.local` / `Admin@123`
+
+---
+
+## 5. Automated Testing & Build Commands
+
+Run sequentially with live MongoDB (`127.0.0.1:27018`) running for integration/parity coverage:
+
+```bash
+# 1. All Backend Unit, Security, MongoDB Parity, RAG, Adaptive & Analytics Suites (45 tests)
+npm --prefix server test
+
+# 2. 80-Case AI Assistant Behavior Suite (EP / BVA / EA / DT / SEC / NF)
+node ai-assistant-tests/ai-assistant-tests/ai-assistant.test.js
+
+# 3. Frontend Production Bundle Check
+npm --prefix client run build
+
+# 4. Dependency Security Audits
+npm --prefix server audit
+npm --prefix client audit
+```
+
+---
+
+## 6. REST API Overview
+
+All routes except `/api/auth/login`, `/api/auth/register`, and `/api/health` require `Authorization: Bearer <token>`.
+
+- **Health & Auth (`/api/auth`):** `GET /api/health`, `POST /register` (Student-only), `POST /login`, `POST /logout` (revokes token version), `GET /me`, `GET|POST /users` (Admin), `PATCH /users/:userId` (Admin), `GET /audit-logs` (Admin).
+- **Courses & Materials (`/api/courses`, `/api/materials`):** `GET|POST /courses`, `GET /courses/:courseId`, `POST /courses/:courseId/topics`, `PATCH /courses/:courseId/topics/:topicId/prerequisites`, `POST /courses/enrol`, `GET /materials/course/:courseId`, `POST /materials/course/:courseId/upload` (202 async ingestion), `PATCH /materials/course/:courseId/:materialId/visibility`, `POST /materials/course/:courseId/read` (30m cooldown dedup).
+- **AI Assistant & Quizzes (`/api/ai-assistant`, `/api/quizzes`, `/api/assessment`):** `GET|DELETE /ai-assistant/course/:courseId/history`, `POST /ai-assistant/course/:courseId/ask`, `POST /ai-assistant/course/:courseId/follow-up`, `POST /quizzes/course/:courseId/generate`, `GET /quizzes/course/:courseId/questions`, `PATCH /quizzes/course/:courseId/questions/:questionId/review`, `POST /quizzes/course/:courseId/build`, `POST /assessment/course/:courseId/submit`, `GET /assessment/course/:courseId/attempts` (filterable by `topicId`, `difficulty`, `fromDate`, `toDate`).
+- **Analytics, Recommendations, Feedback & Notifications:** `GET /api/analytics/student/overview`, `GET /api/analytics/course/:courseId/student-dashboard`, `GET /api/analytics/course/:courseId/activities`, `GET /api/analytics/course/:courseId/teacher-dashboard`, `GET /api/analytics/course/:courseId/teacher-export` (`?section=topics|students`), `GET /api/recommendations/course/:courseId`, `GET|POST /api/feedback/course/:courseId`, `PATCH /api/feedback/course/:courseId/:feedbackId`, `GET /api/notifications`, `PATCH /api/notifications/:notificationId/read`, `PATCH /api/notifications/read-all`.
+
+---
+
+## 7. Known Limitations & Troubleshooting
+
+### Known Limitations & Pending Governance
+1. **Scanned PDF OCR (`SG-04`):** Text extraction supports native PDFs, DOCX, PPTX, and TXT. Scanned image-only PDFs fail ingestion safely with explicit `FAILED` status (`OCR_NOT_CONFIGURED`) until an OCR engine (e.g., Tesseract / Cloud Vision) is approved.
+2. **Privacy, Retention & TTL Activation (`SG-16` / `ADR-017`):** `0` TTL indexes are activated on MongoDB (`messages` and `audit_logs` retention awaits institutional sign-off); do not deploy student PII to Atlas until approved.
+3. **Admin Course Scope (`SG-06` / `ADR-010`):** Admin course access remains documented as **PROPOSED/UNRESOLVED** pending stakeholder sign-off.
+4. **Browser DOM Tests & Dev Vite Advisory:** No automated Playwright/Cypress suite is installed (`NOT VERIFIED` via DOM runner). `client` runs `vite@5.4.21` (`esbuild@0.21.5`, latest 5.x patch); npm advisories for `vite <= 6.4.5` affect dev-server usage only and require a breaking Vite 8 upgrade (`0` server runtime vulnerabilities).
+
+### Troubleshooting
+- **`Error: listen EADDRINUSE :::5000` / `[vite] http proxy error`:** An older server process is already holding port `5000`. Check with `netstat -ano | findstr :5000` on Windows and stop the stale PID (`taskkill /PID <pid> /F`), or wait cleanly before restarting `npm run dev`.
+- **`AUTH_SECRET missing or too short`:** Ensure `server/.env` defines `AUTH_SECRET` with at least `32` characters.
+- **`[MongoDB] Connection error`:** Confirm the separate local replica set daemon on port `27018` (`rs0`) is running before starting with `PERSISTENCE_DRIVER=mongo`.

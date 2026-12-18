@@ -21,11 +21,25 @@ const {
   resolvePagination,
 } = require("./mongoMappers");
 
+function buildCreatedAtRange({ since = null, fromDate = null, toDate = null } = {}) {
+  const range = {};
+  const lower = fromDate || since;
+  if (lower) {
+    const d = lower instanceof Date ? lower : new Date(lower);
+    if (Number.isFinite(d.getTime())) range.$gte = d;
+  }
+  if (toDate) {
+    const d = toDate instanceof Date ? toDate : new Date(toDate);
+    if (Number.isFinite(d.getTime())) range.$lte = d;
+  }
+  return Object.keys(range).length > 0 ? range : null;
+}
+
 class ActivityRepository {
   async listByStudentAndCourse(
     studentId,
     courseId,
-    { topicId = null, type = null, since = null, limit, offset } = {},
+    { topicId = null, type = null, since = null, fromDate = null, toDate = null, limit, offset } = {},
     options = {}
   ) {
     requireCourseId(courseId, "activities.listByStudentAndCourse");
@@ -37,7 +51,8 @@ class ActivityRepository {
       const query = { courseId: courseOid, studentId: studentOid };
       if (topicId) query.topicId = String(topicId);
       if (type) query.type = String(type);
-      if (since) query.createdAt = { $gte: new Date(since) };
+      const dateRange = buildCreatedAtRange({ since, fromDate, toDate });
+      if (dateRange) query.createdAt = dateRange;
 
       const page = resolvePagination({ limit, offset });
       let q = Activity.find(query).sort({ createdAt: -1 });
@@ -108,14 +123,26 @@ class ActivityRepository {
     }
   }
 
-  async listByCourse(courseId, { type = null, limit, offset } = {}, options = {}) {
+  async listByCourse(
+    courseId,
+    { topicId = null, studentId = null, type = null, since = null, fromDate = null, toDate = null, limit, offset } = {},
+    options = {}
+  ) {
     requireCourseId(courseId, "activities.listByCourse");
     ensureMongoConnected("activities.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
     try {
       const query = { courseId: courseOid };
+      if (topicId) query.topicId = String(topicId);
       if (type) query.type = String(type);
+      if (studentId) {
+        const studentOid = toQueryObjectId(studentId);
+        if (!studentOid) return [];
+        query.studentId = studentOid;
+      }
+      const dateRange = buildCreatedAtRange({ since, fromDate, toDate });
+      if (dateRange) query.createdAt = dateRange;
 
       const page = resolvePagination({ limit, offset });
       let q = Activity.find(query).sort({ createdAt: -1 });

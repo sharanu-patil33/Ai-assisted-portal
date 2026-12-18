@@ -112,9 +112,10 @@ function createGeminiLlmAdapter(geminiProvider) {
   function validateGroundedQaResult(parsed, validChunkIds) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new InfrastructureError(
-        "Gemini returned invalid structured QA response",
+        "AI service is temporarily unavailable. Please try again later.",
         { category: "INVALID_STRUCTURE" },
-        503
+        503,
+        "AI_SERVICE_UNAVAILABLE"
       );
     }
 

@@ -116,6 +116,29 @@ class UserRepository {
     }
   }
 
+  async findByIds(ids = [], options = {}) {
+    ensureMongoConnected("users.findByIds");
+    const uniqueIds = [
+      ...new Set(
+        (Array.isArray(ids) ? ids : [])
+          .map((id) => toQueryObjectId(id))
+          .filter(Boolean)
+          .map((oid) => oid.toString())
+      ),
+    ];
+    if (uniqueIds.length === 0) return [];
+    try {
+      let q = User.find({ _id: { $in: uniqueIds.map((id) => toQueryObjectId(id)) } }).select(
+        "-passwordHash"
+      );
+      if (options.session) q = q.session(options.session);
+      const docs = await q.lean().exec();
+      return docs.map((d) => toPlainUserDto(d, { includePasswordHash: false }));
+    } catch (err) {
+      throw mapMongoError(err, "users.findByIds");
+    }
+  }
+
   async deleteById(id, options = {}) {
     ensureMongoConnected("users.deleteById");
     const objectId = toQueryObjectId(id);

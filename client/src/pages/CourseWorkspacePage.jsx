@@ -19,6 +19,7 @@ export default function CourseWorkspacePage({
   course,
   externalNavigationTarget = null,
   onCourseUpdated,
+  onNotificationsRefresh,
 }) {
   const isTeacherOrAdmin = user.role === "Teacher" || user.role === "Admin";
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -27,7 +28,16 @@ export default function CourseWorkspacePage({
   const [assistantNavTarget, setAssistantNavTarget] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  function bumpRefresh() {
+  function bumpActivityOnly() {
+    setRefreshKey((k) => k + 1);
+  }
+
+  function bumpQuizAndNotifications() {
+    setRefreshKey((k) => k + 1);
+    if (onNotificationsRefresh) onNotificationsRefresh();
+  }
+
+  function bumpCourseStructure() {
     setRefreshKey((k) => k + 1);
     if (onCourseUpdated) onCourseUpdated();
   }
@@ -135,7 +145,7 @@ export default function CourseWorkspacePage({
           <TeacherDashboard
             course={course}
             refreshKey={refreshKey}
-            onCourseUpdated={bumpRefresh}
+            onCourseUpdated={bumpCourseStructure}
           />
         ) : (
           <StudentDashboard
@@ -151,7 +161,7 @@ export default function CourseWorkspacePage({
         <CourseChatbot
           course={course}
           suggestedPrompt={assistantNavTarget}
-          onActivityLogged={bumpRefresh}
+          onActivityLogged={bumpActivityOnly}
         />
       )}
 
@@ -161,7 +171,7 @@ export default function CourseWorkspacePage({
           user={user}
           initialTopicId={quizNavTarget?.topicId || ""}
           quizNavigation={quizNavTarget}
-          onQuizCompleted={bumpRefresh}
+          onQuizCompleted={bumpQuizAndNotifications}
         />
       )}
 
@@ -171,11 +181,11 @@ export default function CourseWorkspacePage({
           user={user}
           highlightedMaterialId={materialNavTarget?.materialId || null}
           highlightedTopicId={materialNavTarget?.topicId || null}
-          onCourseDataChanged={bumpRefresh}
+          onCourseDataChanged={bumpActivityOnly}
         />
       )}
 
-      {activeTab === "admin" && user.role === "Admin" && <AdminPanel />}
+      {activeTab === "admin" && user.role === "Admin" && <AdminPanel currentUser={user} />}
     </div>
   );
 }
