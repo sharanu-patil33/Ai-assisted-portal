@@ -304,9 +304,26 @@ async function followUpCourseAssistant(
     adapters.llmAdapter
   );
 
+  let activeChunksCache = null;
+  async function getActiveChunksOnce() {
+    if (activeChunksCache !== null) return activeChunksCache;
+    activeChunksCache = adapters.repos.chunks
+      ? await adapters.repos.chunks.listByCourse(courseId, {
+          activeOnly: true,
+          includeText: false,
+        })
+      : [];
+    return activeChunksCache;
+  }
+
   if (result.answered) {
-    if (!resolvedFollowUpTopicId && adapters.repos.chunks && Array.isArray(result.citations) && result.citations.length > 0) {
-      const courseChunks = await adapters.repos.chunks.listByCourse(courseId, { activeOnly: true });
+    if (
+      !resolvedFollowUpTopicId &&
+      adapters.repos.chunks &&
+      Array.isArray(result.citations) &&
+      result.citations.length > 0
+    ) {
+      const courseChunks = await getActiveChunksOnce();
       const firstCit = result.citations[0];
       const matched = courseChunks.find(
         (c) => c.fileName === firstCit.fileName && c.pageNumber === firstCit.pageNumber && c.topicId
@@ -335,8 +352,9 @@ async function followUpCourseAssistant(
       });
       const latestStudent = result.updatedHistory[result.updatedHistory.length - 2];
       const latestAssistant = result.updatedHistory[result.updatedHistory.length - 1];
+      let savedStudent = null;
       if (latestStudent && latestStudent.role === "student") {
-        await adapters.repos.messages.create({
+        savedStudent = await adapters.repos.messages.create({
           conversationId: conv.id,
           courseId,
           studentId: user.id,
@@ -345,9 +363,7 @@ async function followUpCourseAssistant(
           mode: result.mode,
         });
       }
-      const activeChunks = adapters.repos.chunks
-        ? await adapters.repos.chunks.listByCourse(courseId, { activeOnly: true })
-        : [];
+      const activeChunks = await getActiveChunksOnce();
       const detailedCitations = resolveDetailedCitations(result.citations, activeChunks);
       const savedAssistant = await adapters.repos.messages.create({
         conversationId: conv.id,
@@ -362,7 +378,11 @@ async function followUpCourseAssistant(
         detectedTopicId: resolvedFollowUpTopicId,
         citations: detailedCitations,
       });
-      const updatedHistory = await loadCourseHistory(courseId, user.id, adapters.repos);
+      const updatedHistory = [
+        ...history,
+        ...(savedStudent ? [savedStudent] : []),
+        savedAssistant,
+      ].slice(-50);
       return {
         ...result,
         messageId: savedAssistant.id,

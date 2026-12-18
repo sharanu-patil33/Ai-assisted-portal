@@ -12,6 +12,7 @@ const {
   toPlainDto,
   buildSessionOption,
   resolvePagination,
+  buildDateRangeFilter,
 } = require("./mongoMappers");
 
 class QuestionRepository {
@@ -49,12 +50,39 @@ class QuestionRepository {
     const courseOid = toQueryObjectId(courseId);
     if (!qOid || !courseOid) return null;
     try {
-      let q = Question.findOne({ _id: qOid, courseId: courseOid });
-      if (options.session) q = q.session(options.session);
+      const q = Question.findOne({ _id: qOid, courseId: courseOid });
+      if (options.session) q.session(options.session);
       const doc = await q.lean().exec();
       return toPlainDto(doc);
     } catch (err) {
       throw mapMongoError(err, "questions.findById");
+    }
+  }
+
+  async findByIds(questionIds = [], courseId, options = {}) {
+    requireCourseId(courseId, "questions.findByIds");
+    ensureMongoConnected("questions.findByIds");
+    const courseOid = toQueryObjectId(courseId);
+    if (!courseOid) return [];
+    const qOids = [];
+    const seen = new Set();
+    for (const rawId of Array.isArray(questionIds) ? questionIds : []) {
+      const oid = toQueryObjectId(rawId);
+      if (!oid) continue;
+      const key = oid.toHexString();
+      if (!seen.has(key)) {
+        seen.add(key);
+        qOids.push(oid);
+      }
+    }
+    if (qOids.length === 0) return [];
+    try {
+      let q = Question.find({ _id: { $in: qOids }, courseId: courseOid });
+      if (options.session) q = q.session(options.session);
+      const docs = await q.lean().exec();
+      return docs.map((d) => toPlainDto(d));
+    } catch (err) {
+      throw mapMongoError(err, "questions.findByIds");
     }
   }
 
@@ -142,24 +170,19 @@ class QuestionRepository {
   }
 }
 
-function buildDateRangeFilter({ fromDate = null, toDate = null } = {}) {
-  const range = {};
-  if (fromDate) {
-    const d = fromDate instanceof Date ? fromDate : new Date(fromDate);
-    if (Number.isFinite(d.getTime())) range.$gte = d;
-  }
-  if (toDate) {
-    const d = toDate instanceof Date ? toDate : new Date(toDate);
-    if (Number.isFinite(d.getTime())) range.$lte = d;
-  }
-  return Object.keys(range).length > 0 ? range : null;
-}
-
 class QuizAttemptRepository {
   async listByStudentAndCourse(
     studentId,
     courseId,
-    { topicId = null, difficulty = null, fromDate = null, toDate = null, limit, offset } = {},
+    {
+      topicId = null,
+      difficulty = null,
+      fromDate = null,
+      toDate = null,
+      includeAnswers = true,
+      limit,
+      offset,
+    } = {},
     options = {}
   ) {
     requireCourseId(courseId, "attempts.listByStudentAndCourse");
@@ -176,6 +199,7 @@ class QuizAttemptRepository {
 
       const page = resolvePagination({ limit, offset });
       let q = QuizAttempt.find(query).sort({ submittedAt: -1 });
+      if (includeAnswers === false) q = q.select("-answers");
       if (page.offset) q = q.skip(page.offset);
       if (page.limit) q = q.limit(page.limit);
       if (options.session) q = q.session(options.session);
@@ -188,7 +212,16 @@ class QuizAttemptRepository {
 
   async listByCourse(
     courseId,
-    { topicId = null, studentId = null, difficulty = null, fromDate = null, toDate = null, limit, offset } = {},
+    {
+      topicId = null,
+      studentId = null,
+      difficulty = null,
+      fromDate = null,
+      toDate = null,
+      includeAnswers = true,
+      limit,
+      offset,
+    } = {},
     options = {}
   ) {
     requireCourseId(courseId, "attempts.listByCourse");
@@ -209,6 +242,7 @@ class QuizAttemptRepository {
 
       const page = resolvePagination({ limit, offset });
       let q = QuizAttempt.find(query).sort({ submittedAt: -1 });
+      if (includeAnswers === false) q = q.select("-answers");
       if (page.offset) q = q.skip(page.offset);
       if (page.limit) q = q.limit(page.limit);
       if (options.session) q = q.session(options.session);

@@ -268,7 +268,7 @@ class MaterialVersionRepository {
 class MaterialChunkRepository {
   async listByCourse(
     courseId,
-    { activeOnly = true, topicId = null, materialId = null, limit, offset } = {},
+    { activeOnly = true, topicId = null, materialId = null, includeText = true, limit, offset } = {},
     options = {}
   ) {
     requireCourseId(courseId, "chunks.listByCourse");
@@ -290,6 +290,7 @@ class MaterialChunkRepository {
 
       const page = resolvePagination({ limit, offset });
       let q = MaterialChunk.find(query).sort({ materialId: 1, version: -1, pageNumber: 1 });
+      if (includeText === false) q = q.select("-text");
       if (page.offset) q = q.skip(page.offset);
       if (page.limit) q = q.limit(page.limit);
       if (options.session) q = q.session(options.session);

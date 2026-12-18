@@ -38,7 +38,7 @@ function classifyGeminiError(err) {
   if (err.name === "AbortError" || /timed out|timeout|ABORTED/i.test(msg)) {
     return {
       retryable: false,
-      reasonCode: "TIMEOUT",
+      category: "TIMEOUT",
       error: new InfrastructureError(
         "The AI request took too long. Please try again.",
         { category: "TIMEOUT" },

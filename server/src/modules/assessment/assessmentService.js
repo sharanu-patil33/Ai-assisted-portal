@@ -50,11 +50,30 @@ async function submitQuizAttempt(
   }
 
   const gradedAnswers = [];
+  const uniqueQuestionIds = [];
+  const seenQuestionIds = new Set();
   for (const entry of answers) {
     if (!entry || !entry.questionId) {
       throw new ValidationError("Each answer must specify questionId");
     }
-    const question = await repos.questions.findById(entry.questionId, courseId);
+    if (!seenQuestionIds.has(entry.questionId)) {
+      seenQuestionIds.add(entry.questionId);
+      uniqueQuestionIds.push(entry.questionId);
+    }
+  }
+
+  const fetchedQuestions =
+    typeof repos.questions.findByIds === "function"
+      ? await repos.questions.findByIds(uniqueQuestionIds, courseId)
+      : await Promise.all(
+          uniqueQuestionIds.map((qId) => repos.questions.findById(qId, courseId))
+        );
+  const questionMap = new Map(
+    (fetchedQuestions || []).filter(Boolean).map((q) => [q.id, q])
+  );
+
+  for (const entry of answers) {
+    const question = questionMap.get(entry.questionId) || null;
     if (!question || question.status !== "APPROVED") {
       throw new NotFoundError(
         `Approved question ${entry.questionId} not found in this course`
@@ -137,16 +156,17 @@ async function submitQuizAttempt(
     : null;
 
   let masteryRecord = null;
+  let priorAttempts = null;
   if (resolvedTopicId) {
+    priorAttempts = await repos.attempts.listByStudentAndCourse(user.id, courseId, {
+      includeAnswers: false,
+    });
     const computedList = await computeTopicMasteryForStudent(
       course,
       user.id,
       {
         attempts: {
-          listByStudentAndCourse: async (sId, cId) => [
-            ...(await repos.attempts.listByStudentAndCourse(sId, cId)),
-            attemptPayload,
-          ],
+          listByStudentAndCourse: async () => [...priorAttempts, attemptPayload],
         },
         activities: repos.activities,
       }
@@ -205,8 +225,16 @@ async function submitQuizAttempt(
         : [];
       const linkedMat =
         mats.find((m) => m.topicId === resolvedTopicId && m.status === "INDEXED") || null;
+      const combinedAttempts = Array.isArray(priorAttempts)
+        ? [...priorAttempts, { ...attemptPayload, id: savedAttempt.id }]
+        : null;
       const nextAdaptive = await determineAdaptiveDifficulty(
-        { courseId, topicId: resolvedTopicId, studentId: user.id },
+        {
+          courseId,
+          topicId: resolvedTopicId,
+          studentId: user.id,
+          preloadedAttempts: combinedAttempts,
+        },
         repos
       );
       await notificationService.createRevisionReminder(

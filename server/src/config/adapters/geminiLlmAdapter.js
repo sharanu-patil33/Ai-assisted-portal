@@ -2,7 +2,7 @@
 // Layer 4: Gemini-backed LLM Adapter implementing exact Lab 4 & QuizService contracts
 // Guarantees strict grounding, prompt-injection resilience, output sanitization, & schema validation.
 
-const { cleanDocumentText } = require("./textUtils");
+const { cleanDocumentText, selectBalancedChunks } = require("./textUtils");
 const { InfrastructureError } = require("../../models/domainErrors");
 
 const MAX_CHUNKS_IN_PROMPT = 6;
@@ -19,7 +19,21 @@ function sanitizeAiText(raw) {
 }
 
 function preparePromptChunks(chunks = []) {
-  const sorted = [...chunks].sort((a, b) => (b.score || 0) - (a.score || 0));
+  const list = Array.isArray(chunks) ? chunks : [];
+  const hasRelevanceScores = list.some((c) => Number(c && c.score) > 0);
+  if (!hasRelevanceScores) {
+    return selectBalancedChunks(list, {
+      maxChunks: MAX_CHUNKS_IN_PROMPT,
+      maxChars: MAX_CONTEXT_CHARS,
+    }).map((c) => ({
+      chunkId: c.chunkId,
+      fileName: c.fileName,
+      pageNumber: c.pageNumber,
+      text: c.text,
+    }));
+  }
+
+  const sorted = [...list].sort((a, b) => (b.score || 0) - (a.score || 0));
   const selected = [];
   const seenKeys = new Set();
   let totalChars = 0;
@@ -279,9 +293,10 @@ function createGeminiLlmAdapter(geminiProvider) {
 
       if (!parsed || !Array.isArray(parsed.questions)) {
         throw new InfrastructureError(
-          "Gemini returned invalid structured MCQ payload",
-          { category: "INVALID_STRUCTURE" },
-          503
+          "AI service is temporarily unavailable. Please try again later.",
+          { category: "INVALID_STRUCTURE", reasonCode: "AI_SERVICE_UNAVAILABLE" },
+          503,
+          "AI_SERVICE_UNAVAILABLE"
         );
       }
 

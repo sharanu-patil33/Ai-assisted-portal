@@ -2,7 +2,7 @@
 // FR-05, FR-06, FR-07: Material Upload (PDF/DOCX/PPTX/TXT), Topic Tagging,
 // Version Tracking, Hide/Restore, and PENDING/INDEXED/FAILED Ingestion Status.
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { UploadCloud, Eye, EyeOff, RefreshCw, FileText, CheckCircle } from "lucide-react";
 import { materialsApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
@@ -38,6 +38,19 @@ export default function CourseMaterialsPanel({
   const [isScanned, setIsScanned] = useState(false);
   const [updateMaterialId, setUpdateMaterialId] = useState("");
   const [uploading, setUploading] = useState(false);
+  const mountedRef = useRef(true);
+  const refreshTimerRef = useRef(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, []);
 
   async function loadMaterials() {
     setLoading(true);
@@ -55,6 +68,12 @@ export default function CourseMaterialsPanel({
   useEffect(() => {
     setTopicId(topics[0]?.id || "");
     loadMaterials();
+    return () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
   }, [course.id]);
 
   async function handleUpload(e) {
@@ -99,7 +118,15 @@ export default function CourseMaterialsPanel({
 
       await loadMaterials();
       // Poll briefly so user sees PENDING -> INDEXED/FAILED transition
-      setTimeout(loadMaterials, 350);
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+      }
+      refreshTimerRef.current = setTimeout(() => {
+        refreshTimerRef.current = null;
+        if (mountedRef.current) {
+          loadMaterials();
+        }
+      }, 350);
       if (onCourseDataChanged) onCourseDataChanged();
     } catch (err) {
       setError(getFriendlyErrorMessage(err, "material_upload"));

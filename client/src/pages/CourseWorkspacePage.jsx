@@ -1,5 +1,5 @@
 // client/src/pages/CourseWorkspacePage.jsx
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   MessageSquare,
@@ -7,12 +7,13 @@ import {
   FolderOpen,
   Shield,
 } from "lucide-react";
-import StudentDashboard from "../dashboards/StudentDashboard";
-import TeacherDashboard from "../dashboards/TeacherDashboard";
-import AdminPanel from "../dashboards/AdminPanel";
-import CourseChatbot from "../chatbot/CourseChatbot";
-import QuizWorkspace from "../quizzes/QuizWorkspace";
-import CourseMaterialsPanel from "../components/CourseMaterialsPanel";
+
+const StudentDashboard = lazy(() => import("../dashboards/StudentDashboard"));
+const TeacherDashboard = lazy(() => import("../dashboards/TeacherDashboard"));
+const AdminPanel = lazy(() => import("../dashboards/AdminPanel"));
+const CourseChatbot = lazy(() => import("../chatbot/CourseChatbot"));
+const QuizWorkspace = lazy(() => import("../quizzes/QuizWorkspace"));
+const CourseMaterialsPanel = lazy(() => import("../components/CourseMaterialsPanel"));
 
 export default function CourseWorkspacePage({
   user,
@@ -140,52 +141,60 @@ export default function CourseWorkspacePage({
         )}
       </div>
 
-      {activeTab === "dashboard" &&
-        (isTeacherOrAdmin ? (
-          <TeacherDashboard
+      <Suspense
+        fallback={
+          <div className="card" style={{ padding: 24, color: "var(--text-subtle)" }}>
+            Loading section...
+          </div>
+        }
+      >
+        {activeTab === "dashboard" &&
+          (isTeacherOrAdmin ? (
+            <TeacherDashboard
+              course={course}
+              refreshKey={refreshKey}
+              onCourseUpdated={bumpCourseStructure}
+            />
+          ) : (
+            <StudentDashboard
+              course={course}
+              refreshKey={refreshKey}
+              onNavigateTab={setActiveTab}
+              onNavigateTarget={handleDeepNavigate}
+              onStartRecommendedQuiz={handleStartRecommendedQuiz}
+            />
+          ))}
+
+        {activeTab === "assistant" && (
+          <CourseChatbot
             course={course}
-            refreshKey={refreshKey}
-            onCourseUpdated={bumpCourseStructure}
+            suggestedPrompt={assistantNavTarget}
+            onActivityLogged={bumpActivityOnly}
           />
-        ) : (
-          <StudentDashboard
+        )}
+
+        {activeTab === "quizzes" && (
+          <QuizWorkspace
             course={course}
-            refreshKey={refreshKey}
-            onNavigateTab={setActiveTab}
-            onNavigateTarget={handleDeepNavigate}
-            onStartRecommendedQuiz={handleStartRecommendedQuiz}
+            user={user}
+            initialTopicId={quizNavTarget?.topicId || ""}
+            quizNavigation={quizNavTarget}
+            onQuizCompleted={bumpQuizAndNotifications}
           />
-        ))}
+        )}
 
-      {activeTab === "assistant" && (
-        <CourseChatbot
-          course={course}
-          suggestedPrompt={assistantNavTarget}
-          onActivityLogged={bumpActivityOnly}
-        />
-      )}
+        {activeTab === "materials" && (
+          <CourseMaterialsPanel
+            course={course}
+            user={user}
+            highlightedMaterialId={materialNavTarget?.materialId || null}
+            highlightedTopicId={materialNavTarget?.topicId || null}
+            onCourseDataChanged={bumpActivityOnly}
+          />
+        )}
 
-      {activeTab === "quizzes" && (
-        <QuizWorkspace
-          course={course}
-          user={user}
-          initialTopicId={quizNavTarget?.topicId || ""}
-          quizNavigation={quizNavTarget}
-          onQuizCompleted={bumpQuizAndNotifications}
-        />
-      )}
-
-      {activeTab === "materials" && (
-        <CourseMaterialsPanel
-          course={course}
-          user={user}
-          highlightedMaterialId={materialNavTarget?.materialId || null}
-          highlightedTopicId={materialNavTarget?.topicId || null}
-          onCourseDataChanged={bumpActivityOnly}
-        />
-      )}
-
-      {activeTab === "admin" && user.role === "Admin" && <AdminPanel currentUser={user} />}
+        {activeTab === "admin" && user.role === "Admin" && <AdminPanel currentUser={user} />}
+      </Suspense>
     </div>
   );
 }

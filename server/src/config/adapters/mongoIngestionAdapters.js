@@ -2,7 +2,20 @@
 // Layer 4: Repository-backed MongoDB Index & Retrieval Adapters (ADR-003, ADR-004)
 // Enforces courseId isolation, active === true && approved === true filtering, and zero Mongoose leaks.
 
-const { scoreCourseChunks } = require("./textUtils");
+const { scoreCourseChunks, tokenize, extractTechnicalTokens } = require("./textUtils");
+
+function buildSafeMongoTextQuery(rawQuery) {
+  const query = String(rawQuery || "").trim();
+  if (!query) return null;
+  const techTokens = extractTechnicalTokens(query);
+  const plainTokens = tokenize(query).filter(
+    (tok) => /^[a-z0-9]{3,}$/i.test(tok) && !techTokens.includes(tok)
+  );
+  // Short/symbolic technical queries (e.g., "C++", "O(1)", "2-3", "ER") bypass Mongo $text
+  // because MongoDB strips symbols and short tokens.
+  if (plainTokens.length === 0) return null;
+  return plainTokens.join(" ");
+}
 
 function createMongoStorageAdapters(repos) {
   const indexAdapter = {
@@ -36,12 +49,29 @@ function createMongoStorageAdapters(repos) {
     },
   };
 
+  function filterEligibleChunks(chunks, courseId, allowedVersions) {
+    return (chunks || []).filter((ch) => {
+      if (ch.courseId !== courseId || ch.active !== true || ch.approved !== true) {
+        return false;
+      }
+      const expectedVer = allowedVersions.get(ch.materialId);
+      return expectedVer !== undefined && Number(ch.version) === expectedVer;
+    });
+  }
+
   const retrievalAdapter = {
-    async searchApprovedChunks({ courseId, query }) {
+    async searchApprovedChunks({ courseId, query, minRelevanceScore = 0.15 }) {
       if (!courseId) return [];
-      const [activeMaterials, activeApprovedChunks] = await Promise.all([
+      const textSearchQuery =
+        typeof repos.chunks.searchByCourseText === "function"
+          ? buildSafeMongoTextQuery(query)
+          : null;
+
+      const [activeMaterials, candidateChunks] = await Promise.all([
         repos.materials.listByCourse(courseId, { includeHidden: false }),
-        repos.chunks.listByCourse(courseId, { activeOnly: true }),
+        textSearchQuery
+          ? repos.chunks.searchByCourseText(courseId, textSearchQuery, { limit: 40 })
+          : repos.chunks.listByCourse(courseId, { activeOnly: true }),
       ]);
 
       // Defense in depth: only retrieve chunks belonging to active, approved, non-deleted materials
@@ -53,19 +83,31 @@ function createMongoStorageAdapters(repos) {
         }
       }
 
-      const eligibleChunks = activeApprovedChunks.filter((ch) => {
-        if (ch.courseId !== courseId || ch.active !== true || ch.approved !== true) {
-          return false;
-        }
-        const expectedVer = allowedVersions.get(ch.materialId);
-        return expectedVer !== undefined && Number(ch.version) === expectedVer;
-      });
+      const eligibleCandidates = filterEligibleChunks(candidateChunks, courseId, allowedVersions);
+      const scoredCandidates = scoreCourseChunks(eligibleCandidates, query);
 
-      return scoreCourseChunks(eligibleChunks, query);
+      // Hybrid fallback: if $text candidate lookup returns no candidates >= relevance threshold,
+      // safely scan active course chunks so technical/partial substrings are never silently dropped.
+      if (
+        textSearchQuery &&
+        (scoredCandidates.length === 0 || (scoredCandidates[0].score || 0) < minRelevanceScore)
+      ) {
+        const allActiveApprovedChunks = await repos.chunks.listByCourse(courseId, {
+          activeOnly: true,
+        });
+        const eligibleAll = filterEligibleChunks(
+          allActiveApprovedChunks,
+          courseId,
+          allowedVersions
+        );
+        return scoreCourseChunks(eligibleAll, query);
+      }
+
+      return scoredCandidates;
     },
   };
 
   return { indexAdapter, retrievalAdapter };
 }
 
-module.exports = { createMongoStorageAdapters };
+module.exports = { createMongoStorageAdapters, buildSafeMongoTextQuery };

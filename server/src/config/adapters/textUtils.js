@@ -35,13 +35,23 @@ function cleanDocumentText(text) {
     .filter((s) => s.length > 0 && !DOC_INJECTION_RE.test(s));
 }
 
+const TECH_SYMBOL_RE = /(?:[a-z]+\+\+|[a-z]+#|\bo\([a-z0-9\s*^/+_-]+\)|\b\d+-\d+\b)/gi;
+
+function extractTechnicalTokens(rawText) {
+  const matches = String(rawText || "").toLowerCase().match(TECH_SYMBOL_RE) || [];
+  return matches.map((tok) => tok.replace(/\s+/g, ""));
+}
+
 function tokenize(text) {
-  return String(text || "")
+  const raw = String(text || "");
+  const techTokens = extractTechnicalTokens(raw);
+  const plainTokens = raw
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
     .filter((tok) => tok.length > 1 && !STOP_WORDS.has(tok))
     .map(stemToken);
+  return techTokens.length > 0 ? [...new Set([...plainTokens, ...techTokens])] : plainTokens;
 }
 
 function splitTextIntoPages(text, charsPerPage = 900) {
@@ -310,12 +320,85 @@ function scoreCourseChunks(courseChunks, query) {
   return scored.sort((a, b) => b.score - a.score);
 }
 
+function selectBalancedChunks(
+  chunks = [],
+  { maxChunks = 6, maxChars = 12000 } = {}
+) {
+  const byMaterial = new Map();
+  const seenKeys = new Set();
+
+  const normalizedSorted = [...(Array.isArray(chunks) ? chunks : [])].sort((a, b) => {
+    const matA = String(a.materialId || a.fileName || "");
+    const matB = String(b.materialId || b.fileName || "");
+    if (matA !== matB) return matA.localeCompare(matB);
+    const pageDiff = (Number(a.pageNumber) || 0) - (Number(b.pageNumber) || 0);
+    if (pageDiff !== 0) return pageDiff;
+    return String(a.chunkId || "").localeCompare(String(b.chunkId || ""));
+  });
+
+  for (const ch of normalizedSorted) {
+    const cleanedText = cleanDocumentText(ch.text).join(" ");
+    if (!cleanedText) continue;
+    const dedupKey = `${ch.fileName}::${ch.pageNumber}::${cleanedText.slice(0, 80)}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+
+    const groupKey = String(ch.materialId || ch.fileName || "default");
+    if (!byMaterial.has(groupKey)) byMaterial.set(groupKey, []);
+    byMaterial.get(groupKey).push({ ...ch, _cleanedText: cleanedText });
+  }
+
+  const groups = [...byMaterial.values()].map((items) => {
+    // Reorder within each material group by balanced stride: start, middle, end, then fill
+    const n = items.length;
+    if (n <= 2) return items;
+    const picked = [];
+    const used = new Set();
+    const stridePoints = [0, Math.floor((n - 1) / 2), n - 1];
+    for (const idx of stridePoints) {
+      if (!used.has(idx)) {
+        used.add(idx);
+        picked.push(items[idx]);
+      }
+    }
+    for (let i = 0; i < n; i += 1) {
+      if (!used.has(i)) picked.push(items[i]);
+    }
+    return picked;
+  });
+
+  const selected = [];
+  let totalChars = 0;
+  let round = 0;
+  while (selected.length < maxChunks) {
+    let addedInRound = false;
+    for (const grp of groups) {
+      if (selected.length >= maxChunks) break;
+      if (round >= grp.length) continue;
+      const item = grp[round];
+      addedInRound = true;
+      if (totalChars + item._cleanedText.length > maxChars && selected.length > 0) {
+        continue;
+      }
+      totalChars += item._cleanedText.length;
+      const { _cleanedText, ...rest } = item;
+      selected.push({ ...rest, text: _cleanedText });
+    }
+    if (!addedInRound) break;
+    round += 1;
+  }
+
+  return selected;
+}
+
 module.exports = {
   DOC_INJECTION_RE,
   stemToken,
   cleanDocumentText,
+  extractTechnicalTokens,
   tokenize,
   splitTextIntoPages,
   extractReadableTextFromBuffer,
   scoreCourseChunks,
+  selectBalancedChunks,
 };

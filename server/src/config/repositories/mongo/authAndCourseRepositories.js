@@ -52,6 +52,30 @@ class UserRepository {
     }
   }
 
+  async findByIds(ids = [], options = {}) {
+    ensureMongoConnected("users.findByIds");
+    const uniqueOids = [];
+    const seen = new Set();
+    for (const rawId of Array.isArray(ids) ? ids : []) {
+      const oid = toQueryObjectId(rawId);
+      if (!oid) continue;
+      const key = oid.toHexString();
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueOids.push(oid);
+      }
+    }
+    if (uniqueOids.length === 0) return [];
+    try {
+      let q = User.find({ _id: { $in: uniqueOids } }).select("-passwordHash");
+      if (options.session) q = q.session(options.session);
+      const docs = await q.lean().exec();
+      return docs.map((d) => toPlainUserDto(d, { includePasswordHash: false }));
+    } catch (err) {
+      throw mapMongoError(err, "users.findByIds");
+    }
+  }
+
   async listAll(filterOrOpts = {}, options = {}) {
     ensureMongoConnected("users.listAll");
     try {

@@ -108,6 +108,8 @@ async function createRevisionReminder(
     reason = null,
     cooldownHours = DEFAULT_REMINDER_COOLDOWN_HOURS,
     nowMs = Date.now(),
+    preverifiedStudent = false,
+    preverifiedEnrolled = false,
   },
   repos
 ) {
@@ -116,14 +118,14 @@ async function createRevisionReminder(
   }
 
   // Verify user is an active Student enrolled in this course
-  if (repos.users && typeof repos.users.findById === "function") {
+  if (!preverifiedStudent && repos.users && typeof repos.users.findById === "function") {
     const targetUser = await repos.users.findById(studentId);
     if (!targetUser || targetUser.role !== "Student" || targetUser.active === false) {
       return { created: false, skippedReason: "NOT_ACTIVE_STUDENT", notification: null };
     }
   }
 
-  if (repos.enrolments && typeof repos.enrolments.isEnrolled === "function") {
+  if (!preverifiedEnrolled && repos.enrolments && typeof repos.enrolments.isEnrolled === "function") {
     const enrolled = await repos.enrolments.isEnrolled(courseId, studentId);
     if (!enrolled) {
       return { created: false, skippedReason: "NOT_ENROLLED", notification: null };
@@ -185,6 +187,7 @@ async function generateOverdueRevisionRemindersForCourse(
     staleDays = DEFAULT_STALE_TOPIC_DAYS,
     cooldownHours = DEFAULT_REMINDER_COOLDOWN_HOURS,
     nowMs = Date.now(),
+    concurrency = 5,
   } = {}
 ) {
   const analyticsService = require("../analytics/analyticsService");
@@ -192,27 +195,95 @@ async function generateOverdueRevisionRemindersForCourse(
   if (!course) return { checkedStudents: 0, createdCount: 0 };
 
   const enrolments = await repos.enrolments.listByCourse(courseId);
-  const materials = await repos.materials.listByCourse(courseId, { includeHidden: false });
+  if (enrolments.length === 0) {
+    return { checkedStudents: 0, createdCount: 0 };
+  }
+
+  const studentIds = [...new Set(enrolments.map((e) => e.studentId).filter(Boolean))];
+  const hasBatchUsers = repos.users && typeof repos.users.findByIds === "function";
+  const hasBatchAttempts = repos.attempts && typeof repos.attempts.listByCourse === "function";
+  const hasBatchActivities = repos.activities && typeof repos.activities.listByCourse === "function";
+
+  const [materials, batchUsers, batchAttempts, batchActivities] = await Promise.all([
+    repos.materials && typeof repos.materials.listByCourse === "function"
+      ? repos.materials.listByCourse(courseId, { includeHidden: false })
+      : Promise.resolve([]),
+    hasBatchUsers ? repos.users.findByIds(studentIds) : Promise.resolve(null),
+    hasBatchAttempts
+      ? repos.attempts.listByCourse(courseId, { includeAnswers: false })
+      : Promise.resolve(null),
+    hasBatchActivities ? repos.activities.listByCourse(courseId) : Promise.resolve(null),
+  ]);
+
+  const userMap = Array.isArray(batchUsers)
+    ? new Map(batchUsers.filter(Boolean).map((u) => [u.id, u]))
+    : null;
+  const attemptsByStudent = new Map();
+  if (Array.isArray(batchAttempts)) {
+    for (const a of batchAttempts) {
+      if (!attemptsByStudent.has(a.studentId)) attemptsByStudent.set(a.studentId, []);
+      attemptsByStudent.get(a.studentId).push(a);
+    }
+  }
+  const activitiesByStudent = new Map();
+  if (Array.isArray(batchActivities)) {
+    for (const act of batchActivities) {
+      if (!activitiesByStudent.has(act.studentId)) activitiesByStudent.set(act.studentId, []);
+      activitiesByStudent.get(act.studentId).push(act);
+    }
+  }
+
+  const indexedMatByTopic = new Map();
+  for (const m of materials) {
+    if (m.topicId && m.status === "INDEXED" && !indexedMatByTopic.has(m.topicId)) {
+      indexedMatByTopic.set(m.topicId, m);
+    }
+  }
+
+  const flatTopics = analyticsService.flattenCourseTopics(course);
   const staleCutoffMs = nowMs - Math.max(1, Number(staleDays) || DEFAULT_STALE_TOPIC_DAYS) * MS_PER_DAY;
   let createdCount = 0;
 
-  for (const enr of enrolments) {
-    const masteryList = await analyticsService.computeTopicMasteryForStudent(
-      course,
-      enr.studentId,
-      repos,
+  await analyticsService.mapWithConcurrency(enrolments, concurrency, async (enr) => {
+    let studentPreverified = false;
+    if (userMap) {
+      const targetUser = userMap.get(enr.studentId);
+      if (!targetUser || targetUser.role !== "Student" || targetUser.active === false) {
+        return;
+      }
+      studentPreverified = true;
+    }
+
+    const studentAttempts = Array.isArray(batchAttempts)
+      ? attemptsByStudent.get(enr.studentId) || []
+      : await repos.attempts.listByStudentAndCourse(enr.studentId, courseId, {
+          includeAnswers: false,
+        });
+    const studentActivities = Array.isArray(batchActivities)
+      ? activitiesByStudent.get(enr.studentId) || []
+      : await repos.activities.listByStudentAndCourse(enr.studentId, courseId);
+
+    const masteryList = analyticsService.computeTopicMasteryFromData(
+      flatTopics,
+      studentAttempts,
+      studentActivities,
       { now: nowMs }
     );
+
     for (const item of masteryList) {
       if (item.classification !== "weak") continue;
       const lastMs = item.lastActivityAt ? new Date(item.lastActivityAt).getTime() : 0;
       const isOverdue = !lastMs || lastMs <= staleCutoffMs;
       if (!isOverdue) continue;
 
-      const mat =
-        materials.find((m) => m.topicId === item.topicId && m.status === "INDEXED") || null;
+      const mat = indexedMatByTopic.get(item.topicId) || null;
       const adaptive = await analyticsService.determineAdaptiveDifficulty(
-        { courseId, topicId: item.topicId, studentId: enr.studentId },
+        {
+          courseId,
+          topicId: item.topicId,
+          studentId: enr.studentId,
+          preloadedAttempts: studentAttempts,
+        },
         repos
       );
       const res = await createRevisionReminder(
@@ -228,12 +299,14 @@ async function generateOverdueRevisionRemindersForCourse(
           reason: `Weak mastery (${item.masteryScore}%) in ${item.topicTitle} needs scheduled revision.`,
           cooldownHours,
           nowMs,
+          preverifiedStudent: studentPreverified,
+          preverifiedEnrolled: true,
         },
         repos
       );
       if (res && res.created) createdCount += 1;
     }
-  }
+  });
 
   return { checkedStudents: enrolments.length, createdCount };
 }

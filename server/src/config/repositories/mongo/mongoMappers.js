@@ -176,6 +176,20 @@ function resolvePagination(filterOrOpts = {}) {
   return { limit, offset };
 }
 
+function buildDateRangeFilter({ since = null, fromDate = null, toDate = null } = {}) {
+  const range = {};
+  const lower = fromDate || since;
+  if (lower) {
+    const d = lower instanceof Date ? lower : new Date(lower);
+    if (Number.isFinite(d.getTime())) range.$gte = d;
+  }
+  if (toDate) {
+    const d = toDate instanceof Date ? toDate : new Date(toDate);
+    if (Number.isFinite(d.getTime())) range.$lte = d;
+  }
+  return Object.keys(range).length > 0 ? range : null;
+}
+
 module.exports = {
   ensureMongoConnected,
   isValidHexObjectId,
@@ -190,4 +204,5 @@ module.exports = {
   mapUnitsToMongo,
   buildSessionOption,
   resolvePagination,
+  buildDateRangeFilter,
 };

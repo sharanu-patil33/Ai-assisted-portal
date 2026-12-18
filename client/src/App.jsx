@@ -1,13 +1,14 @@
 // client/src/App.jsx
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { getStoredToken, setStoredToken } from "./services/apiClient";
 import { authApi, coursesApi, notificationsApi } from "./services/platformService";
 import { getFriendlyErrorMessage } from "./services/errorMessages";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
-import CourseManagerPanel from "./components/CourseManagerPanel";
-import CourseWorkspacePage from "./pages/CourseWorkspacePage";
-import AdminPanel from "./dashboards/AdminPanel";
+
+const CourseManagerPanel = lazy(() => import("./components/CourseManagerPanel"));
+const CourseWorkspacePage = lazy(() => import("./pages/CourseWorkspacePage"));
+const AdminPanel = lazy(() => import("./dashboards/AdminPanel"));
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -225,28 +226,36 @@ export default function App() {
         </button>
       </div>
 
-      {showManageCourses || !activeCourse ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <CourseManagerPanel
+      <Suspense
+        fallback={
+          <div className="card" style={{ padding: 24, color: "var(--text-subtle)" }}>
+            Loading workspace module...
+          </div>
+        }
+      >
+        {showManageCourses || !activeCourse ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <CourseManagerPanel
+              user={user}
+              courses={courses}
+              onRefreshCourses={(id) => loadWorkspaceData(id)}
+              onSelectCourse={(id) => {
+                setSelectedCourseId(id);
+                setShowManageCourses(false);
+              }}
+            />
+            {user.role === "Admin" && <AdminPanel currentUser={user} />}
+          </div>
+        ) : (
+          <CourseWorkspacePage
             user={user}
-            courses={courses}
-            onRefreshCourses={(id) => loadWorkspaceData(id)}
-            onSelectCourse={(id) => {
-              setSelectedCourseId(id);
-              setShowManageCourses(false);
-            }}
+            course={activeCourse}
+            externalNavigationTarget={pendingNavigationTarget}
+            onCourseUpdated={() => loadWorkspaceData(activeCourse.id)}
+            onNotificationsRefresh={refreshNotificationsOnly}
           />
-          {user.role === "Admin" && <AdminPanel currentUser={user} />}
-        </div>
-      ) : (
-        <CourseWorkspacePage
-          user={user}
-          course={activeCourse}
-          externalNavigationTarget={pendingNavigationTarget}
-          onCourseUpdated={() => loadWorkspaceData(activeCourse.id)}
-          onNotificationsRefresh={refreshNotificationsOnly}
-        />
-      )}
+        )}
+      </Suspense>
     </Layout>
   );
 }

@@ -19,21 +19,8 @@ const {
   toPlainDto,
   buildSessionOption,
   resolvePagination,
+  buildDateRangeFilter,
 } = require("./mongoMappers");
-
-function buildCreatedAtRange({ since = null, fromDate = null, toDate = null } = {}) {
-  const range = {};
-  const lower = fromDate || since;
-  if (lower) {
-    const d = lower instanceof Date ? lower : new Date(lower);
-    if (Number.isFinite(d.getTime())) range.$gte = d;
-  }
-  if (toDate) {
-    const d = toDate instanceof Date ? toDate : new Date(toDate);
-    if (Number.isFinite(d.getTime())) range.$lte = d;
-  }
-  return Object.keys(range).length > 0 ? range : null;
-}
 
 class ActivityRepository {
   async listByStudentAndCourse(
@@ -51,7 +38,7 @@ class ActivityRepository {
       const query = { courseId: courseOid, studentId: studentOid };
       if (topicId) query.topicId = String(topicId);
       if (type) query.type = String(type);
-      const dateRange = buildCreatedAtRange({ since, fromDate, toDate });
+      const dateRange = buildDateRangeFilter({ since, fromDate, toDate });
       if (dateRange) query.createdAt = dateRange;
 
       const page = resolvePagination({ limit, offset });
@@ -141,7 +128,7 @@ class ActivityRepository {
         if (!studentOid) return [];
         query.studentId = studentOid;
       }
-      const dateRange = buildCreatedAtRange({ since, fromDate, toDate });
+      const dateRange = buildDateRangeFilter({ since, fromDate, toDate });
       if (dateRange) query.createdAt = dateRange;
 
       const page = resolvePagination({ limit, offset });
@@ -386,13 +373,52 @@ class RecommendationRepository {
     ensureMongoConnected("recommendations.replaceForStudentAndCourse");
     const courseOid = toObjectId(courseId, "courseId");
     const studentOid = toObjectId(studentId, "studentId");
+    const incoming = Array.isArray(recommendations) ? recommendations : [];
+    const normalizeRec = (rec) =>
+      JSON.stringify({
+        topicId: rec.topicId ? String(rec.topicId) : null,
+        severity: rec.severity || null,
+        classification: rec.classification || null,
+        masteryScore:
+          rec.masteryScore !== undefined && rec.masteryScore !== null
+            ? Number(rec.masteryScore)
+            : null,
+        recommendedDifficulty: rec.recommendedDifficulty || null,
+        prerequisiteWarning: rec.prerequisiteWarning ?? null,
+        message: rec.message || null,
+        materialId: rec.materialId ? String(rec.materialId) : null,
+        recommendationType: rec.recommendationType || null,
+        targetTopicId: rec.targetTopicId ? String(rec.targetTopicId) : null,
+        reason: rec.reason || null,
+        priority: rec.priority !== undefined && rec.priority !== null ? Number(rec.priority) : null,
+        evidenceSummary: rec.evidenceSummary ?? null,
+        unmetPrerequisiteIds: Array.isArray(rec.unmetPrerequisiteIds)
+          ? rec.unmetPrerequisiteIds.map(String)
+          : [],
+        actionTarget: rec.actionTarget ?? null,
+      });
+
     try {
+      let existingQ = Recommendation.find({ courseId: courseOid, studentId: studentOid }).sort({
+        _id: 1,
+      });
+      if (options.session) existingQ = existingQ.session(options.session);
+      const existingDocs = await existingQ.lean().exec();
+      const existingDtos = existingDocs.map((d) => toPlainDto(d));
+
+      if (
+        existingDtos.length === incoming.length &&
+        existingDtos.every((cur, idx) => normalizeRec(cur) === normalizeRec(incoming[idx]))
+      ) {
+        return existingDtos;
+      }
+
       await Recommendation.deleteMany(
         { courseId: courseOid, studentId: studentOid },
         buildSessionOption(options)
       ).exec();
-      if (!Array.isArray(recommendations) || recommendations.length === 0) return [];
-      const docs = recommendations.map((rec) => ({
+      if (incoming.length === 0) return [];
+      const docs = incoming.map((rec) => ({
         courseId: courseOid,
         studentId: studentOid,
         topicId: rec.topicId,

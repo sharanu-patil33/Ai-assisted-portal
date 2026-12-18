@@ -7,6 +7,7 @@ const {
   splitTextIntoPages,
   extractReadableTextFromBuffer,
   scoreCourseChunks,
+  selectBalancedChunks,
 } = require("./textUtils");
 
 function createIngestionAdapters(store) {
@@ -231,8 +232,12 @@ function createIngestionAdapters(store) {
     async generateMcqs({ topicTitle, chunks, count = 3, difficulty = "medium", excludePrompts = [] }) {
       const excluded = new Set(excludePrompts.map((p) => p.toLowerCase()));
       const generated = [];
+      const balancedChunks = selectBalancedChunks(chunks, {
+        maxChunks: Math.max(6, (chunks || []).length),
+        maxChars: 36000,
+      });
 
-      const templates = chunks.map((chunk) => {
+      const templates = balancedChunks.map((chunk) => {
         const sentences = chunk.text
           .split(/(?<=[.!?])\s+/)
           .map((s) => s.trim())
@@ -241,9 +246,15 @@ function createIngestionAdapters(store) {
       });
 
       let idx = 0;
-      for (const { chunk, sentences } of templates) {
-        for (const sentence of sentences) {
+      let sentenceCursor = 0;
+      while (generated.length < count) {
+        let progressed = false;
+        for (const { chunk, sentences } of templates) {
           if (generated.length >= count) break;
+          if (sentenceCursor >= sentences.length) continue;
+          const sentence = sentences[sentenceCursor];
+          progressed = true;
+
           const prompt = `Based on "${topicTitle}" (${chunk.fileName}, p. ${chunk.pageNumber}), which statement is accurate?`;
           const specificPrompt =
             idx === 0
@@ -268,7 +279,8 @@ function createIngestionAdapters(store) {
             sourcePage: chunk.pageNumber,
           });
         }
-        if (generated.length >= count) break;
+        if (!progressed) break;
+        sentenceCursor += 1;
       }
 
       return generated;
