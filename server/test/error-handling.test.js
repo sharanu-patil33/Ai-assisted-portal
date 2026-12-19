@@ -11,9 +11,6 @@ const { errorHandler } = require("../src/middleware/errorHandler");
 const { mapMongoError } = require("../src/config/repositories/mongo/mongoErrors");
 const { createGeminiProvider } = require("../src/config/adapters/geminiProvider");
 const {
-  ValidationError,
-  ConflictError,
-  InfrastructureError,
   StudentNotFoundError,
   TeacherNotFoundError,
 } = require("../src/models/domainErrors");

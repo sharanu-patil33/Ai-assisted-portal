@@ -2,8 +2,8 @@
 // Layer 3: Ingestion Job Lifecycle, Idempotency, Retry Backoff & Stale-Lock Recovery (ADR-002, SG-17)
 // Calls Lab 4's verbatim ingestAndIndexMaterial without modifying ingestionService.js.
 
-const crypto = require("crypto");
 const { ingestAndIndexMaterial } = require("./ingestionService");
+const { recordAuditEntry } = require("../../models/auditEntry");
 
 const DEFAULT_WORKER_BACKOFF_MS = [1000, 5000, 15000];
 const NON_RETRYABLE_REASON_RE =
@@ -30,18 +30,6 @@ function updateMaterialVersionStatus(material, status) {
 
 function isDeterministicFailure(reason) {
   return NON_RETRYABLE_REASON_RE.test(String(reason || ""));
-}
-
-async function recordIngestionAudit(repos, { action, actorId = null, targetId, details }) {
-  if (!repos || !repos.auditLogs) return;
-  await repos.auditLogs.create({
-    ...(repos.driver === "mongo" ? {} : { id: `aud-${crypto.randomUUID()}` }),
-    action,
-    actorId,
-    targetId,
-    details,
-    createdAt: new Date().toISOString(),
-  });
 }
 
 async function markTerminalFailure(job, material, reason, repos, now = new Date().toISOString()) {
@@ -75,7 +63,7 @@ async function markTerminalFailure(job, material, reason, repos, now = new Date(
     );
   }
 
-  await recordIngestionAudit(repos, {
+  await recordAuditEntry(repos, {
     action: "INGESTION_FAILED",
     actorId: material ? material.uploadedBy || null : null,
     targetId: job.materialId,
@@ -264,7 +252,7 @@ async function recoverStaleProcessingJobs(adapters, staleTimeoutMs = 120000) {
       );
       recovered.push({ jobId: job.id, action: "DEAD_LETTERED" });
     }
-    await recordIngestionAudit(repos, {
+    await recordAuditEntry(repos, {
       action: "INGESTION_RECOVERY",
       targetId: job.id,
       details: { courseId: job.courseId, attempts: job.attempts },

@@ -6,13 +6,10 @@ const { createApp } = require("../src/app");
 const { loadEnvFile } = require("../src/config/env");
 const { connectToMongo, disconnectFromMongo } = require("../src/config/mongoConnection");
 const { LocalStore, createInitialData } = require("../src/config/store");
-const { createAdapters } = require("../src/config/adapters");
 const analyticsService = require("../src/modules/analytics/analyticsService");
 const notificationService = require("../src/modules/notifications/notificationService");
 const recommendationService = require("../src/modules/recommendations/recommendationService");
 const { ALL_MODELS } = require("../src/config/repositories/mongo/models");
-const { buildDeterministicIdRegistry } = require("../src/config/repositories/mongo/migrations/deterministicIds");
-const { readAndVerifyBackup } = require("../src/config/repositories/mongo/migrations/migrateLocalBackupToMongo");
 const { runReminderSweep } = require("../src/workers/ingestionWorker");
 
 async function login(baseUrl, email, password) {

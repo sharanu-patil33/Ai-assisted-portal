@@ -16,7 +16,7 @@ export default function AttemptAnswerReviewList({ answers = [] }) {
             key={ans.questionId || idx}
             className="card-subtle"
             style={{
-              borderColor: ans.isCorrect ? "#bbf7d0" : "#fecaca",
+              borderColor: ans.isCorrect ? "var(--green-border)" : "var(--red-border)",
               background: ans.isCorrect ? "var(--green-soft)" : "var(--red-soft)",
             }}
           >

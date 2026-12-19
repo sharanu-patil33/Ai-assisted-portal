@@ -5,7 +5,10 @@ import { authApi, coursesApi, notificationsApi } from "./services/platformServic
 import { getFriendlyErrorMessage } from "./services/errorMessages";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
+import { ErrorState, LoadingState } from "./components/ui";
 
+const RegisterPage = lazy(() => import("./pages/RegisterPage"));
+const LandingPage = lazy(() => import("./pages/LandingPage"));
 const CourseManagerPanel = lazy(() => import("./components/CourseManagerPanel"));
 const CourseWorkspacePage = lazy(() => import("./pages/CourseWorkspacePage"));
 const AdminPanel = lazy(() => import("./dashboards/AdminPanel"));
@@ -13,6 +16,7 @@ const AdminPanel = lazy(() => import("./dashboards/AdminPanel"));
 export default function App() {
   const [user, setUser] = useState(null);
   const [booting, setBooting] = useState(true);
+  const [publicView, setPublicView] = useState("login");
   const [courses, setCourses] = useState([]);
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [notifications, setNotifications] = useState([]);
@@ -91,6 +95,7 @@ export default function App() {
     setCourses([]);
     setSelectedCourseId("");
     setNotifications([]);
+    setPublicView("login");
   }
 
   async function handleMarkNotificationRead(id) {
@@ -132,14 +137,36 @@ export default function App() {
 
   if (booting) {
     return (
-      <div style={{ padding: 48, textAlign: "center", color: "var(--text-subtle)" }}>
-        Loading AI-Assisted Personalized Learning System...
+      <div style={{ maxWidth: 460, margin: "64px auto", padding: "0 16px" }}>
+        <LoadingState label="Loading AI-Assisted Personalized Learning System..." />
       </div>
     );
   }
 
   if (!user) {
-    return <LoginPage onAuthenticated={handleAuthenticated} />;
+    if (publicView === "register") {
+      return (
+        <Suspense fallback={<LoadingState label="Loading registration..." />}>
+          <RegisterPage
+            onAuthenticated={handleAuthenticated}
+            onNavigateView={setPublicView}
+          />
+        </Suspense>
+      );
+    }
+    if (publicView === "landing") {
+      return (
+        <Suspense fallback={<LoadingState label="Loading platform overview..." />}>
+          <LandingPage onNavigateView={setPublicView} />
+        </Suspense>
+      );
+    }
+    return (
+      <LoginPage
+        onAuthenticated={handleAuthenticated}
+        onNavigateView={setPublicView}
+      />
+    );
   }
 
   const accessibleCourses =
@@ -150,89 +177,23 @@ export default function App() {
   return (
     <Layout
       user={user}
+      courses={accessibleCourses}
+      selectedCourseId={activeCourse?.id || ""}
+      showManageCourses={showManageCourses || !activeCourse}
+      onSelectCourse={(id) => {
+        setSelectedCourseId(id);
+        setShowManageCourses(false);
+      }}
+      onToggleManageCourses={() => setShowManageCourses((v) => !v)}
       notifications={notifications}
       onMarkNotificationRead={handleMarkNotificationRead}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       onNotificationAction={handleNotificationAction}
       onLogout={handleLogout}
     >
-      {appError && (
-        <div
-          className="alert alert-error no-print"
-          style={{
-            marginBottom: 16,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <span>{appError}</span>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => setAppError("")}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-      <div
-        className="card no-print"
-        style={{
-          marginBottom: 20,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", flex: "1 1 240px", minWidth: 0 }}>
-          <label className="label" style={{ margin: 0 }}>
-            Active Course
-          </label>
-          <select
-            className="select"
-            style={{ minWidth: 200, maxWidth: "100%", width: "auto", flex: "1 1 240px" }}
-            value={activeCourse?.id || ""}
-            onChange={(e) => {
-              setSelectedCourseId(e.target.value);
-              setShowManageCourses(false);
-            }}
-          >
-            {accessibleCourses.length === 0 ? (
-              <option value="">No courses yet</option>
-            ) : (
-              accessibleCourses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} — {c.title}
-                </option>
-              ))
-            )}
-          </select>
-        </div>
+      <ErrorState message={appError} onDismiss={() => setAppError("")} />
 
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => setShowManageCourses((v) => !v)}
-        >
-          {showManageCourses
-            ? "Back to Course Workspace"
-            : user.role === "Student"
-            ? "Enrol / Course Catalog"
-            : "Create Course"}
-        </button>
-      </div>
-
-      <Suspense
-        fallback={
-          <div className="card" style={{ padding: 24, color: "var(--text-subtle)" }}>
-            Loading workspace module...
-          </div>
-        }
-      >
+      <Suspense fallback={<LoadingState label="Loading workspace module..." />}>
         {showManageCourses || !activeCourse ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <CourseManagerPanel
@@ -259,4 +220,3 @@ export default function App() {
     </Layout>
   );
 }
-

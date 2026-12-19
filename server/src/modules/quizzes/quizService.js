@@ -1,15 +1,17 @@
 // server/src/modules/quizzes/quizService.js
 // Layer 3: Quiz & Question Bank domain service (FR-13, FR-14, FR-16)
 
-const {
-  ValidationError,
-  AuthorizationError,
-  NotFoundError,
-} = require("../../models/domainErrors");
+const { ValidationError, NotFoundError } = require("../../models/domainErrors");
+const { recordAuditEntry } = require("../../models/auditEntry");
 const { assertCourseAccess, findTopicInCourse } = require("../courses/courseService");
-const { determineAdaptiveDifficulty } = require("../analytics/analyticsService");
-
-const ALLOWED_DIFFICULTIES = new Set(["easy", "medium", "hard"]);
+const {
+  ALLOWED_DIFFICULTIES,
+  shuffleArray,
+  shuffleQuestionOptions,
+  selectQuizQuestions,
+  buildQuizForStudent,
+  buildAdaptiveQuizForStudent,
+} = require("./quizSelector");
 
 function validateGeneratedMcq(item, validChunkLookup, expectedDifficulty) {
   if (!item || typeof item !== "object") return null;
@@ -81,6 +83,7 @@ async function generateMcqsForTopic(
 
   const allActiveChunks = await adapters.repos.chunks.listByCourse(courseId, {
     activeOnly: true,
+    topicId,
   });
   const courseChunks = allActiveChunks.filter(
     (c) =>
@@ -144,34 +147,32 @@ async function generateMcqsForTopic(
   const now = new Date().toISOString();
   // Never auto-approve AI-generated questions (FR-14 / Section 7): always require teacher review
   const status = "PENDING_REVIEW";
+  const recordsToCreate = validatedItems.map((item, idx) => ({
+    ...(adapters.repos.driver === "mongo"
+      ? {}
+      : { id: `q-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}` }),
+    courseId,
+    topicId,
+    prompt: item.prompt,
+    options: item.options,
+    correctIndex: item.correctIndex,
+    explanation: item.explanation,
+    difficulty: item.difficulty,
+    status,
+    sourceFile: item.sourceFile,
+    sourcePage: item.sourcePage,
+    ...(item.materialId ? { materialId: item.materialId } : {}),
+    ...(item.materialVersion ? { materialVersion: item.materialVersion } : {}),
+    createdBy: user.id,
+    createdAt: now,
+  }));
 
-  const saved = [];
-  for (let idx = 0; idx < validatedItems.length; idx += 1) {
-    const item = validatedItems[idx];
-    const q = await adapters.repos.questions.create({
-      ...(adapters.repos.driver === "mongo"
-        ? {}
-        : { id: `q-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}` }),
-      courseId,
-      topicId,
-      prompt: item.prompt,
-      options: item.options,
-      correctIndex: item.correctIndex,
-      explanation: item.explanation,
-      difficulty: item.difficulty,
-      status,
-      sourceFile: item.sourceFile,
-      sourcePage: item.sourcePage,
-      ...(item.materialId ? { materialId: item.materialId } : {}),
-      ...(item.materialVersion ? { materialVersion: item.materialVersion } : {}),
-      createdBy: user.id,
-      createdAt: now,
-    });
-    saved.push(q);
-  }
+  const saved =
+    typeof adapters.repos.questions.createMany === "function"
+      ? await adapters.repos.questions.createMany(recordsToCreate)
+      : await Promise.all(recordsToCreate.map((rec) => adapters.repos.questions.create(rec)));
 
-  await adapters.repos.auditLogs.create({
-    ...(adapters.repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
+  await recordAuditEntry(adapters.repos, {
     action: "MCQS_GENERATED_PENDING_REVIEW",
     actorId: user.id,
     targetId: courseId,
@@ -252,254 +253,14 @@ async function reviewQuestion({ courseId, questionId, decision, edits = {} }, us
   }
 
   const updated = await repos.questions.update(questionId, courseId, patch);
-  await repos.auditLogs.create({
-    ...(repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
+  await recordAuditEntry(repos, {
     action: `QUESTION_${decision}`,
     actorId: user.id,
     targetId: questionId,
     details: { courseId, status: updated.status },
-    createdAt: new Date().toISOString(),
+    createdAt: patch.reviewedAt,
   });
   return updated;
-}
-
-function shuffleArray(items = [], rng = Math.random) {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-function shuffleQuestionOptions(options = [], rng = Math.random) {
-  const perm = shuffleArray(
-    options.map((_opt, idx) => idx),
-    rng
-  );
-  return {
-    options: perm.map((idx) => options[idx]),
-    optionOrder: perm,
-  };
-}
-
-function getFallbackDifficulties(requested) {
-  if (requested === "hard") return ["medium", "easy"];
-  if (requested === "medium") return ["easy", "hard"];
-  return ["medium", "hard"];
-}
-
-async function selectQuizQuestions(
-  {
-    courseId,
-    topicId = null,
-    count = 5,
-    difficulty = null,
-    retryMissedOnly = false,
-    shuffleQuestions = true,
-    shuffleOptions = true,
-    avoidRecentPassedCount = 2,
-    rng = Math.random,
-  },
-  user,
-  repos
-) {
-  await assertCourseAccess(courseId, user, repos);
-  if (user.role !== "Student" && user.role !== "Teacher" && user.role !== "Admin") {
-    throw new AuthorizationError("Unauthorized role");
-  }
-
-  const requestedCount = Math.min(Math.max(Number(count) || 5, 1), 20);
-  const rawPool = await repos.questions.listByCourse(courseId, {
-    topicId: topicId || null,
-    status: "APPROVED",
-  });
-
-  // Deduplicate source question pool by id
-  const dedupMap = new Map();
-  for (const q of rawPool) {
-    if (q && q.id && !dedupMap.has(q.id)) {
-      dedupMap.set(q.id, q);
-    }
-  }
-  let pool = [...dedupMap.values()];
-
-  let avoidedRecentRepeatCount = 0;
-  if (user.role === "Student") {
-    const attempts = await repos.attempts.listByStudentAndCourse(user.id, courseId);
-    const topicFilteredAttempts = attempts
-      .filter((a) => !topicId || a.topicId === topicId)
-      .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
-
-    if (retryMissedOnly) {
-      const missedIds = new Set();
-      for (const att of topicFilteredAttempts) {
-        for (const ans of att.answers || []) {
-          if (!ans.isCorrect && ans.questionId) missedIds.add(String(ans.questionId));
-        }
-      }
-      const missedPool = pool.filter((q) => missedIds.has(String(q.id)));
-      if (missedPool.length > 0) {
-        pool = missedPool;
-      }
-    } else if (avoidRecentPassedCount > 0 && topicFilteredAttempts.length > 0) {
-      const recentWindow = topicFilteredAttempts.slice(-avoidRecentPassedCount);
-      const recentlyPassedIds = new Set();
-      for (const att of recentWindow) {
-        for (const ans of att.answers || []) {
-          if (ans.isCorrect && ans.questionId) {
-            recentlyPassedIds.add(String(ans.questionId));
-          }
-        }
-      }
-      if (recentlyPassedIds.size > 0) {
-        const freshPool = pool.filter((q) => !recentlyPassedIds.has(String(q.id)));
-        const stalePassedPool = pool.filter((q) => recentlyPassedIds.has(String(q.id)));
-        if (freshPool.length >= requestedCount) {
-          avoidedRecentRepeatCount = stalePassedPool.length;
-          pool = freshPool;
-        } else if (freshPool.length > 0) {
-          // Put fresh unseen/unpassed questions strictly ahead of recently passed repeats
-          avoidedRecentRepeatCount = freshPool.length;
-          pool = [...freshPool, ...stalePassedPool];
-        }
-      }
-    }
-  }
-
-  const orderedPool = (baseList) => (shuffleQuestions ? shuffleArray(baseList, rng) : [...baseList]);
-  const requestedDifficulty =
-    difficulty && ALLOWED_DIFFICULTIES.has(difficulty) ? difficulty : null;
-
-  let chosen = [];
-  let fallbackApplied = false;
-  let fallbackReason = null;
-
-  if (requestedDifficulty) {
-    const exactMatches = orderedPool(pool.filter((q) => q.difficulty === requestedDifficulty));
-    if (exactMatches.length >= requestedCount) {
-      chosen = exactMatches.slice(0, requestedCount);
-    } else {
-      chosen = [...exactMatches];
-      const chosenIds = new Set(chosen.map((q) => q.id));
-      const remainingPool = orderedPool(pool.filter((q) => !chosenIds.has(q.id)));
-      const fallbackOrder = getFallbackDifficulties(requestedDifficulty);
-
-      for (const altDiff of fallbackOrder) {
-        if (chosen.length >= requestedCount) break;
-        const altMatches = remainingPool.filter((q) => q.difficulty === altDiff);
-        for (const item of altMatches) {
-          if (chosen.length >= requestedCount) break;
-          if (!chosenIds.has(item.id)) {
-            chosen.push(item);
-            chosenIds.add(item.id);
-          }
-        }
-      }
-
-      if (chosen.length > exactMatches.length || (exactMatches.length === 0 && chosen.length > 0)) {
-        fallbackApplied = true;
-      } else if (exactMatches.length < requestedCount && pool.length < requestedCount) {
-        fallbackApplied = chosen.some((q) => q.difficulty !== requestedDifficulty);
-      }
-
-      if (fallbackApplied) {
-        fallbackReason = `Insufficient approved "${requestedDifficulty}" questions (${exactMatches.length}/${requestedCount}); supplemented transparently from available difficulties.`;
-      }
-    }
-  } else {
-    chosen = orderedPool(pool).slice(0, requestedCount);
-  }
-
-  // Final defensive dedup guard
-  const finalSeen = new Set();
-  const dedupedChosen = [];
-  for (const q of chosen) {
-    if (!finalSeen.has(q.id)) {
-      finalSeen.add(q.id);
-      dedupedChosen.push(q);
-    }
-  }
-
-  const deliveredDifficulties = [...new Set(dedupedChosen.map((q) => q.difficulty))];
-  const actualDifficulty =
-    deliveredDifficulties.length === 1
-      ? deliveredDifficulties[0]
-      : deliveredDifficulties.length > 1
-      ? requestedDifficulty || deliveredDifficulties[0]
-      : requestedDifficulty || "easy";
-
-  const questions = dedupedChosen.map((q) => {
-    const optPayload = shuffleOptions
-      ? shuffleQuestionOptions(q.options || [], rng)
-      : { options: [...(q.options || [])], optionOrder: (q.options || []).map((_o, i) => i) };
-    return {
-      id: q.id,
-      courseId: q.courseId,
-      topicId: q.topicId,
-      prompt: q.prompt,
-      options: optPayload.options,
-      optionOrder: optPayload.optionOrder,
-      difficulty: q.difficulty,
-      sourceFile: q.sourceFile,
-      sourcePage: q.sourcePage,
-    };
-  });
-
-  return {
-    questions,
-    requestedDifficulty,
-    actualDifficulty,
-    deliveredDifficulties,
-    fallbackApplied,
-    fallbackReason,
-    avoidedRecentRepeatCount,
-  };
-}
-
-async function buildQuizForStudent(params, user, repos) {
-  const selected = await selectQuizQuestions(params, user, repos);
-  return selected.questions;
-}
-
-async function buildAdaptiveQuizForStudent(
-  { courseId, topicId = null, count = 5, difficulty = null, retryMissedOnly = false },
-  user,
-  repos
-) {
-  await assertCourseAccess(courseId, user, repos);
-  const adaptive = difficulty
-    ? { difficulty, adaptiveScore: null, windowSize: 0, reason: "Selected manually" }
-    : await determineAdaptiveDifficulty(
-        { courseId, topicId, studentId: user.id },
-        repos
-      );
-
-  const selected = await selectQuizQuestions(
-    {
-      courseId,
-      topicId,
-      count,
-      difficulty: adaptive.difficulty,
-      retryMissedOnly: Boolean(retryMissedOnly),
-    },
-    user,
-    repos
-  );
-
-  return {
-    difficulty: selected.actualDifficulty,
-    requestedDifficulty: selected.requestedDifficulty,
-    actualDifficulty: selected.actualDifficulty,
-    deliveredDifficulties: selected.deliveredDifficulties,
-    fallbackApplied: selected.fallbackApplied,
-    fallbackReason: selected.fallbackReason,
-    avoidedRecentRepeatCount: selected.avoidedRecentRepeatCount,
-    adaptiveScore: adaptive.adaptiveScore ?? null,
-    adaptiveWindowSize: adaptive.windowSize ?? 0,
-    adaptiveReason: adaptive.reason,
-    questions: selected.questions,
-  };
 }
 
 module.exports = {
@@ -512,4 +273,3 @@ module.exports = {
   shuffleArray,
   shuffleQuestionOptions,
 };
-

@@ -18,7 +18,7 @@ const { createGeminiLlmAdapter } = require("../src/config/adapters/geminiLlmAdap
 const { resolveAiProvider } = require("../src/config/adapters/geminiConfig");
 const { extractReadableTextFromBuffer, splitTextIntoPages } = require("../src/config/adapters/textUtils");
 const { processJob } = require("../src/modules/ingestion/ingestionOrchestrator");
-const { InfrastructureError, ValidationError } = require("../src/models/domainErrors");
+const { InfrastructureError } = require("../src/models/domainErrors");
 
 loadEnvFile();
 

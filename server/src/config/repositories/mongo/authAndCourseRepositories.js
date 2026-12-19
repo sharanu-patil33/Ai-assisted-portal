@@ -9,13 +9,15 @@ const {
   requireNonEmptyString,
   toObjectId,
   toQueryObjectId,
+  toUniqueObjectIds,
   optionalIdToMongoDoc,
   toPlainDto,
   toPlainUserDto,
   toPlainCourseDto,
   mapUnitsToMongo,
   buildSessionOption,
-  resolvePagination,
+  sanitizeUpdatePatch,
+  executeLeanList,
 } = require("./mongoMappers");
 
 class UserRepository {
@@ -54,46 +56,34 @@ class UserRepository {
 
   async findByIds(ids = [], options = {}) {
     ensureMongoConnected("users.findByIds");
-    const uniqueOids = [];
-    const seen = new Set();
-    for (const rawId of Array.isArray(ids) ? ids : []) {
-      const oid = toQueryObjectId(rawId);
-      if (!oid) continue;
-      const key = oid.toHexString();
-      if (!seen.has(key)) {
-        seen.add(key);
-        uniqueOids.push(oid);
-      }
-    }
+    const uniqueOids = toUniqueObjectIds(ids);
     if (uniqueOids.length === 0) return [];
-    try {
-      let q = User.find({ _id: { $in: uniqueOids } }).select("-passwordHash");
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainUserDto(d, { includePasswordHash: false }));
-    } catch (err) {
-      throw mapMongoError(err, "users.findByIds");
-    }
+    return executeLeanList(
+      User,
+      { _id: { $in: uniqueOids } },
+      {
+        select: "-passwordHash",
+        session: options.session,
+        mapper: (d) => toPlainUserDto(d, { includePasswordHash: false }),
+        operation: "users.findByIds",
+      }
+    );
   }
 
   async listAll(filterOrOpts = {}, options = {}) {
     ensureMongoConnected("users.listAll");
-    try {
-      const query = {};
-      if (filterOrOpts.role) query.role = filterOrOpts.role;
-      if (typeof filterOrOpts.active === "boolean") query.active = filterOrOpts.active;
+    const query = {};
+    if (filterOrOpts.role) query.role = filterOrOpts.role;
+    if (typeof filterOrOpts.active === "boolean") query.active = filterOrOpts.active;
 
-      const { limit, offset } = resolvePagination(filterOrOpts);
-      let q = User.find(query).select("-passwordHash").sort({ createdAt: 1 });
-      if (offset) q = q.skip(offset);
-      if (limit) q = q.limit(limit);
-      const session = options.session || filterOrOpts.session;
-      if (session) q = q.session(session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainUserDto(d, { includePasswordHash: false }));
-    } catch (err) {
-      throw mapMongoError(err, "users.listAll");
-    }
+    return executeLeanList(User, query, {
+      sort: { createdAt: 1 },
+      select: "-passwordHash",
+      pagination: filterOrOpts,
+      session: options.session || filterOrOpts.session,
+      mapper: (d) => toPlainUserDto(d, { includePasswordHash: false }),
+      operation: "users.listAll",
+    });
   }
 
   async create(user, options = {}) {
@@ -122,9 +112,7 @@ class UserRepository {
     const objectId = toQueryObjectId(id);
     if (!objectId) return null;
     try {
-      const safePatch = { ...patch };
-      delete safePatch.id;
-      delete safePatch._id;
+      const safePatch = sanitizeUpdatePatch(patch);
       if (typeof safePatch.email === "string") {
         safePatch.email = safePatch.email.trim().toLowerCase();
       }
@@ -137,29 +125,6 @@ class UserRepository {
       return toPlainUserDto(updated, { includePasswordHash: false });
     } catch (err) {
       throw mapMongoError(err, "users.update");
-    }
-  }
-
-  async findByIds(ids = [], options = {}) {
-    ensureMongoConnected("users.findByIds");
-    const uniqueIds = [
-      ...new Set(
-        (Array.isArray(ids) ? ids : [])
-          .map((id) => toQueryObjectId(id))
-          .filter(Boolean)
-          .map((oid) => oid.toString())
-      ),
-    ];
-    if (uniqueIds.length === 0) return [];
-    try {
-      let q = User.find({ _id: { $in: uniqueIds.map((id) => toQueryObjectId(id)) } }).select(
-        "-passwordHash"
-      );
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainUserDto(d, { includePasswordHash: false }));
-    } catch (err) {
-      throw mapMongoError(err, "users.findByIds");
     }
   }
 
@@ -179,24 +144,19 @@ class UserRepository {
 class CourseRepository {
   async listAll(filterOrOpts = {}, options = {}) {
     ensureMongoConnected("courses.listAll");
-    try {
-      const query = {};
-      if (filterOrOpts.teacherId) {
-        const teacherOid = toQueryObjectId(filterOrOpts.teacherId);
-        if (!teacherOid) return [];
-        query.teacherId = teacherOid;
-      }
-      const { limit, offset } = resolvePagination(filterOrOpts);
-      let q = Course.find(query).sort({ createdAt: 1 });
-      if (offset) q = q.skip(offset);
-      if (limit) q = q.limit(limit);
-      const session = options.session || filterOrOpts.session;
-      if (session) q = q.session(session);
-      const docs = await q.lean().exec();
-      return docs.map(toPlainCourseDto);
-    } catch (err) {
-      throw mapMongoError(err, "courses.listAll");
+    const query = {};
+    if (filterOrOpts.teacherId) {
+      const teacherOid = toQueryObjectId(filterOrOpts.teacherId);
+      if (!teacherOid) return [];
+      query.teacherId = teacherOid;
     }
+    return executeLeanList(Course, query, {
+      sort: { createdAt: 1 },
+      pagination: filterOrOpts,
+      session: options.session || filterOrOpts.session,
+      mapper: toPlainCourseDto,
+      operation: "courses.listAll",
+    });
   }
 
   async findById(courseId, options = {}) {
@@ -230,18 +190,17 @@ class CourseRepository {
     ensureMongoConnected("courses.listByTeacher");
     const teacherOid = toQueryObjectId(teacherId);
     if (!teacherOid) return [];
-    try {
-      const { limit, offset } = resolvePagination(filterOrOpts);
-      let q = Course.find({ teacherId: teacherOid }).sort({ createdAt: 1 });
-      if (offset) q = q.skip(offset);
-      if (limit) q = q.limit(limit);
-      const session = options.session || filterOrOpts.session;
-      if (session) q = q.session(session);
-      const docs = await q.lean().exec();
-      return docs.map(toPlainCourseDto);
-    } catch (err) {
-      throw mapMongoError(err, "courses.listByTeacher");
-    }
+    return executeLeanList(
+      Course,
+      { teacherId: teacherOid },
+      {
+        sort: { createdAt: 1 },
+        pagination: filterOrOpts,
+        session: options.session || filterOrOpts.session,
+        mapper: toPlainCourseDto,
+        operation: "courses.listByTeacher",
+      }
+    );
   }
 
   async findByTopicId(topicId, options = {}) {
@@ -282,9 +241,7 @@ class CourseRepository {
     const objectId = toQueryObjectId(courseId);
     if (!objectId) return null;
     try {
-      const safePatch = { ...patch };
-      delete safePatch.id;
-      delete safePatch._id;
+      const safePatch = sanitizeUpdatePatch(patch);
       if (safePatch.teacherId !== undefined) {
         safePatch.teacherId = toObjectId(safePatch.teacherId, "teacherId");
       }
@@ -325,18 +282,16 @@ class EnrolmentRepository {
     ensureMongoConnected("enrolments.listByStudent");
     const studentOid = toQueryObjectId(studentId);
     if (!studentOid) return [];
-    try {
-      const { limit, offset } = resolvePagination(filterOrOpts);
-      let q = Enrolment.find({ studentId: studentOid }).sort({ enrolledAt: -1 });
-      if (offset) q = q.skip(offset);
-      if (limit) q = q.limit(limit);
-      const session = options.session || filterOrOpts.session;
-      if (session) q = q.session(session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "enrolments.listByStudent");
-    }
+    return executeLeanList(
+      Enrolment,
+      { studentId: studentOid },
+      {
+        sort: { enrolledAt: -1 },
+        pagination: filterOrOpts,
+        session: options.session || filterOrOpts.session,
+        operation: "enrolments.listByStudent",
+      }
+    );
   }
 
   async listByCourse(courseId, filterOrOpts = {}, options = {}) {
@@ -344,18 +299,16 @@ class EnrolmentRepository {
     ensureMongoConnected("enrolments.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
-    try {
-      const { limit, offset } = resolvePagination(filterOrOpts);
-      let q = Enrolment.find({ courseId: courseOid }).sort({ enrolledAt: -1 });
-      if (offset) q = q.skip(offset);
-      if (limit) q = q.limit(limit);
-      const session = options.session || filterOrOpts.session;
-      if (session) q = q.session(session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "enrolments.listByCourse");
-    }
+    return executeLeanList(
+      Enrolment,
+      { courseId: courseOid },
+      {
+        sort: { enrolledAt: -1 },
+        pagination: filterOrOpts,
+        session: options.session || filterOrOpts.session,
+        operation: "enrolments.listByCourse",
+      }
+    );
   }
 
   async isEnrolled(courseId, studentId, options = {}) {

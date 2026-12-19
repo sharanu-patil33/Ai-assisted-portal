@@ -1,12 +1,11 @@
 // client/src/chatbot/CourseChatbot.jsx
 // FR-08 to FR-12 & FR-24: Course AI Assistant with verified { fileName, pageNumber } citations,
 // out-of-scope detection, one-click Explain Simpler / Go Deeper / Another Example, follow-up input,
-// and answer flagging.
-
+// safe code block rendering, and answer flagging.
 import React, { useEffect, useState } from "react";
 import {
   Send,
-  Sparkles,
+  MessageSquare,
   AlertTriangle,
   FileCheck2,
   ThumbsUp,
@@ -15,6 +14,76 @@ import {
 } from "lucide-react";
 import { assistantApi, feedbackApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  FormField,
+  Input,
+  Select,
+} from "../components/ui";
+
+function renderInlineCode(text) {
+  const parts = String(text || "").split(/(`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          style={{
+            background: "var(--surface-muted)",
+            border: "1px solid var(--border)",
+            padding: "1px 5px",
+            borderRadius: 4,
+            fontSize: "0.84em",
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedAssistantText({ text }) {
+  const blocks = String(text || "").split(/(```[\s\S]*?```)/g);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "0.92rem" }}>
+      {blocks.map((block, idx) => {
+        if (block.startsWith("```") && block.endsWith("```")) {
+          const inner = block.slice(3, -3).replace(/^[a-zA-Z0-9_+-]+\n/, "").trim();
+          return (
+            <pre
+              key={idx}
+              style={{
+                margin: 0,
+                padding: "10px 12px",
+                borderRadius: "var(--radius-md)",
+                background: "#FAF9F7",
+                border: "1px solid var(--border)",
+                overflowX: "auto",
+                fontSize: "0.82rem",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+              }}
+            >
+              <code>{inner}</code>
+            </pre>
+          );
+        }
+        if (!block.trim()) return null;
+        return (
+          <div key={idx} style={{ whiteSpace: "pre-line" }}>
+            {renderInlineCode(block)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function CourseChatbot({ course, suggestedPrompt = null, onActivityLogged }) {
   const [history, setHistory] = useState([]);
@@ -142,83 +211,90 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="card">
+      <Card>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: "1.02rem", color: "var(--navy)", display: "flex", alignItems: "center", gap: 7 }}>
-              <Sparkles size={17} color="var(--blue)" />
+            <h3 style={{ margin: 0, fontSize: "1.04rem", color: "var(--text)", display: "flex", alignItems: "center", gap: 7 }}>
+              <MessageSquare size={17} color="var(--primary)" />
               Course AI Assistant — {course.code}
             </h3>
-            <p style={{ margin: "2px 0 0", fontSize: "0.84rem", color: "var(--text-subtle)" }}>
-              Grounded strictly in approved materials for {course.title}. Every reply includes source file & page citations.
+            <p style={{ margin: "3px 0 0", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+              Grounded strictly in approved materials for {course.title}. Every reply cites source files and page numbers.
             </p>
           </div>
           {history.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={handleClear}
               disabled={loading || clearing}
             >
               <Trash2 size={14} /> {clearing ? "Clearing..." : "Clear Chat"}
-            </button>
+            </Button>
           )}
         </div>
 
-        <form onSubmit={handleAsk} style={{ marginTop: 14, display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <input
-            className="input"
-            style={{ flex: "1 1 320px" }}
-            placeholder="Ask a course question (e.g. How does finally work in exception handling?)"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            disabled={loading}
-          />
-          <select
-            className="select"
-            style={{ width: 160 }}
-            value={explanationLevel}
-            onChange={(e) => setExplanationLevel(e.target.value)}
-            disabled={loading}
-          >
-            <option value="simple">Simple level</option>
-            <option value="standard">Standard level</option>
-            <option value="deep">Deep level</option>
-          </select>
-          <button type="submit" className="btn btn-primary" disabled={loading || !question.trim()}>
+        <form onSubmit={handleAsk} style={{ marginTop: 14, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+          <div style={{ flex: "1 1 320px" }}>
+            <FormField label="Your course question" htmlFor="assistant-question-input" required>
+              <Input
+                id="assistant-question-input"
+                placeholder="Ask a course question (e.g. How does finally work in exception handling?)"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                disabled={loading}
+              />
+            </FormField>
+          </div>
+          <div style={{ width: 170 }}>
+            <FormField label="Explanation depth" htmlFor="assistant-level-select">
+              <Select
+                id="assistant-level-select"
+                value={explanationLevel}
+                onChange={(e) => setExplanationLevel(e.target.value)}
+                disabled={loading}
+              >
+                <option value="simple">Simple level</option>
+                <option value="standard">Standard level</option>
+                <option value="deep">Deep level</option>
+              </Select>
+            </FormField>
+          </div>
+          <Button type="submit" disabled={loading || !question.trim()}>
             <Send size={15} /> {loading ? "Thinking..." : "Ask Assistant"}
-          </button>
+          </Button>
         </form>
 
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-          <span style={{ fontSize: "0.78rem", color: "var(--text-subtle)", alignSelf: "center" }}>
-            Try:
+        <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
+          <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+            Suggested:
           </span>
           {[
             "How does encapsulation protect fields?",
             "Difference between checked and unchecked exceptions",
-            "Who won the 2022 FIFA World Cup?",
+            "How does inheritance support runtime polymorphism?",
           ].map((sample) => (
-            <button
+            <Button
               key={sample}
-              type="button"
-              className="btn btn-outline btn-sm"
+              variant="outline"
+              size="sm"
               onClick={() => setQuestion(sample)}
             >
               {sample}
-            </button>
+            </Button>
           ))}
         </div>
-      </div>
+      </Card>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      <ErrorState message={error} onDismiss={() => setError("")} />
       {flagStatus && <div className="alert alert-info">{flagStatus}</div>}
 
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <Card style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {history.length === 0 ? (
-          <p style={{ color: "var(--text-subtle)", fontSize: "0.9rem", margin: 0 }}>
-            Ask any question above to begin a grounded study session for {course.code}.
-          </p>
+          <EmptyState
+            title={`Ready for questions on ${course.code}`}
+            description="Ask any syllabus question above to receive a cited explanation from your course materials."
+          />
         ) : (
           history.map((turn, idx) => {
             if (turn.role === "student") {
@@ -228,11 +304,11 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
                   style={{
                     alignSelf: "flex-end",
                     maxWidth: "82%",
-                    background: "var(--navy)",
+                    background: "var(--primary)",
                     color: "#ffffff",
                     padding: "10px 14px",
-                    borderRadius: 10,
-                    fontSize: "0.9rem",
+                    borderRadius: "var(--radius-lg)",
+                    fontSize: "0.91rem",
                   }}
                 >
                   {turn.text}
@@ -242,44 +318,44 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
 
             const isOutOfScope = turn.answered === false || turn.inScope === false;
             return (
-              <div
+              <Card
+                subtle
                 key={turn.id || idx}
-                className="card-subtle"
                 style={{
-                  maxWidth: "90%",
-                  borderColor: isOutOfScope ? "#fde68a" : "var(--border)",
+                  maxWidth: "92%",
+                  borderColor: isOutOfScope ? "var(--amber-border)" : "var(--border)",
                   background: isOutOfScope ? "var(--amber-soft)" : "var(--surface)",
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8, flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+                  <div className="row wrap" style={{ gap: 6 }}>
                     {isOutOfScope ? (
-                      <span className="badge badge-amber">
+                      <Badge tone="warning">
                         <AlertTriangle size={12} /> Out of Scope
-                      </span>
+                      </Badge>
                     ) : (
-                      <span className="badge badge-blue">Grounded Answer</span>
+                      <Badge tone="burgundy">Grounded Answer</Badge>
                     )}
                     {turn.detectedTopicId && (
-                      <span className="badge badge-navy">
+                      <Badge tone="neutral">
                         Topic: {topicTitleMap.get(turn.detectedTopicId) || turn.detectedTopicId}
-                      </span>
+                      </Badge>
                     )}
                   </div>
 
                   {!isOutOfScope && (
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                    <div className="row" style={{ gap: 6 }}>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => submitFeedback(turn, "up")}
                         title="Helpful"
                       >
                         <ThumbsUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => {
                           const key = turn.id || `idx-${idx}`;
                           setFlaggingMsgId(flaggingMsgId === key ? null : key);
@@ -288,7 +364,7 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
                         title="Flag inaccurate answer"
                       >
                         <Flag size={13} /> Flag
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -299,46 +375,44 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
                       display: "flex",
                       gap: 8,
                       flexWrap: "wrap",
-                      marginBottom: 8,
-                      padding: 8,
-                      background: "#ffffff",
+                      marginBottom: 10,
+                      padding: 10,
+                      background: "var(--bg-page)",
                       border: "1px solid var(--border)",
-                      borderRadius: 6,
+                      borderRadius: "var(--radius-md)",
                     }}
                   >
-                    <input
-                      className="input"
+                    <Input
                       style={{ flex: "1 1 220px" }}
                       value={flagReason}
                       onChange={(e) => setFlagReason(e.target.value)}
-                      placeholder="Describe issue with this explanation..."
+                      placeholder="Describe the issue with this explanation"
                     />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
+                    <Button
+                      size="sm"
                       onClick={() => submitFeedback(turn, "flag", flagReason)}
                     >
                       Submit Flag
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => setFlaggingMsgId(null)}
                     >
                       Cancel
-                    </button>
+                    </Button>
                   </div>
                 )}
 
-                <div style={{ whiteSpace: "pre-line", fontSize: "0.92rem" }}>{turn.text}</div>
+                <FormattedAssistantText text={turn.text} />
 
                 {turn.example && (
                   <div
                     style={{
                       marginTop: 10,
                       padding: "8px 12px",
-                      background: "#ffffff",
-                      borderLeft: "3px solid var(--blue)",
+                      background: "var(--bg-page)",
+                      borderLeft: "3px solid var(--primary)",
                       borderRadius: 4,
                       fontSize: "0.86rem",
                       color: "var(--text-muted)",
@@ -349,15 +423,15 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
                 )}
 
                 {Array.isArray(turn.citations) && turn.citations.length > 0 && (
-                  <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  <div className="row wrap" style={{ marginTop: 10, gap: 6 }}>
                     {turn.citations.map((c, cIdx) => (
-                      <span key={`${c.fileName}-${c.pageNumber}-${cIdx}`} className="badge badge-green">
+                      <Badge key={`${c.fileName}-${c.pageNumber}-${cIdx}`} tone="success">
                         <FileCheck2 size={12} /> {c.fileName} — Page {c.pageNumber}
-                      </span>
+                      </Badge>
                     ))}
                   </div>
                 )}
-              </div>
+              </Card>
             );
           })
         )}
@@ -373,54 +447,53 @@ export default function CourseChatbot({ course, suggestedPrompt = null, onActivi
               gap: 10,
             }}
           >
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Button
+                variant="outline"
+                size="sm"
                 disabled={loading}
                 onClick={() => handleFollowUp("simpler")}
               >
                 Explain Simpler
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 disabled={loading}
                 onClick={() => handleFollowUp("deeper")}
               >
                 Go Deeper
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 disabled={loading}
                 onClick={() => handleFollowUp("another_example")}
               >
                 Another Example
-              </button>
+              </Button>
             </div>
 
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                className="input"
-                placeholder="Ask a follow-up question in context..."
-                value={followUpText}
-                onChange={(e) => setFollowUpText(e.target.value)}
-                disabled={loading}
-              />
-              <button
-                type="button"
-                className="btn btn-accent"
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 260px" }}>
+                <Input
+                  placeholder="Ask a follow-up question about this explanation..."
+                  value={followUpText}
+                  onChange={(e) => setFollowUpText(e.target.value)}
+                  disabled={loading}
+                  aria-label="Follow-up question"
+                />
+              </div>
+              <Button
                 disabled={loading || !followUpText.trim()}
                 onClick={() => handleFollowUp("follow_up", followUpText)}
               >
                 Follow Up
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }
-

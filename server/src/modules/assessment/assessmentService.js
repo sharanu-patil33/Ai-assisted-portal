@@ -30,6 +30,7 @@ async function submitQuizAttempt(
   }
 
   // Prevent duplicate quiz submission (FM-06)
+  let priorAttempts = null;
   if (clientAttemptId) {
     let existing = null;
     if (typeof repos.attempts.findByClientAttemptId === "function") {
@@ -39,7 +40,7 @@ async function submitQuizAttempt(
         clientAttemptId
       );
     } else {
-      const priorAttempts = await repos.attempts.listByStudentAndCourse(user.id, courseId);
+      priorAttempts = await repos.attempts.listByStudentAndCourse(user.id, courseId);
       existing = priorAttempts.find((a) => a.clientAttemptId === clientAttemptId) || null;
     }
     if (existing) {
@@ -156,11 +157,12 @@ async function submitQuizAttempt(
     : null;
 
   let masteryRecord = null;
-  let priorAttempts = null;
   if (resolvedTopicId) {
-    priorAttempts = await repos.attempts.listByStudentAndCourse(user.id, courseId, {
-      includeAnswers: false,
-    });
+    if (!Array.isArray(priorAttempts)) {
+      priorAttempts = await repos.attempts.listByStudentAndCourse(user.id, courseId, {
+        includeAnswers: false,
+      });
+    }
     const computedList = await computeTopicMasteryForStudent(
       course,
       user.id,
@@ -250,6 +252,8 @@ async function submitQuizAttempt(
           reason: `Recent quiz score (${scorePercent}%) on ${
             courseTopic ? courseTopic.title : resolvedTopicId
           } fell below 60%. Review material and retry a ${nextAdaptive.difficulty} quiz.`,
+          preverifiedStudent: user.active !== false,
+          preverifiedEnrolled: true,
         },
         repos
       );

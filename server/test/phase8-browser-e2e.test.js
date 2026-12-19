@@ -395,10 +395,10 @@ test("Phase 8 Batch 4 Real Browser E2E: Production Vite build, lazy chunks, work
       pwd.dispatchEvent(new Event("input", { bubbles: true }));
       document.querySelector('form button[type="submit"]').click();
     `);
-    await cdp.waitFor('document.querySelector("button.tab-btn") || document.body.innerText.includes("Admin Governance")');
+    await cdp.waitFor('[...document.querySelectorAll("button.tab-btn")].some(b => b.innerText.includes("Admin Governance"))');
     await cdp.evalJs(`
-      const btn = [...document.querySelectorAll("button.tab-btn, button")].find(b => b.innerText.includes("Admin Governance"));
-      if (btn) btn.click();
+      const btn = [...document.querySelectorAll("button.tab-btn")].find(b => b.innerText.includes("Admin Governance"));
+      btn.click();
     `);
     await cdp.waitFor('document.body.innerText.includes("Provision Teacher / Admin / Student Account")');
     assert.ok(getLoadedJsChunks().some((c) => c.startsWith("AdminPanel-")), "Lazy AdminPanel chunk loaded cleanly");

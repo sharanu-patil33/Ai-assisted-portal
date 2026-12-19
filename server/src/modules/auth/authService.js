@@ -12,6 +12,7 @@ const {
   StudentNotFoundError,
   TeacherNotFoundError,
 } = require("../../models/domainErrors");
+const { recordAuditEntry } = require("../../models/auditEntry");
 
 const ALLOWED_ROLES = new Set(["Student", "Teacher", "Admin"]);
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
@@ -61,16 +62,24 @@ function validatePasswordStrength(password) {
   }
 }
 
-async function createAuditEntry(repos, { action, actorId = null, targetId = null, details = {} }) {
-  if (!repos || !repos.auditLogs) return;
-  await repos.auditLogs.create({
-    ...(repos.driver === "mongo" ? {} : { id: `aud-${crypto.randomUUID()}` }),
-    action,
-    actorId,
-    targetId,
-    details,
-    createdAt: new Date().toISOString(),
-  });
+async function validateNewAccountInput({ name, email, password }, repos) {
+  if (!name || typeof name !== "string" || name.trim().length < 2) {
+    throw new ValidationError("Name must be at least 2 characters");
+  }
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) {
+    throw new ValidationError("A valid email address is required");
+  }
+  validatePasswordStrength(password);
+
+  const existing = await repos.users.findByEmail(normalizedEmail);
+  if (existing) {
+    throw new ConflictError("An account with this email already exists");
+  }
+  return {
+    trimmedName: name.trim(),
+    normalizedEmail,
+  };
 }
 
 function signToken(user, secretOverride = null) {
@@ -175,7 +184,7 @@ async function authenticateSession(token, repos, secretOverride = null) {
 async function registerUser({ name, email, password, role = "Student" }, repos) {
   const requestedRole = role === undefined || role === null ? "Student" : String(role).trim();
   if (requestedRole !== "Student") {
-    await createAuditEntry(repos, {
+    await recordAuditEntry(repos, {
       action: "ROLE_ESCALATION_BLOCKED",
       actorId: null,
       targetId: typeof email === "string" ? email.trim().toLowerCase() : null,
@@ -186,23 +195,14 @@ async function registerUser({ name, email, password, role = "Student" }, repos) 
     );
   }
 
-  if (!name || typeof name !== "string" || name.trim().length < 2) {
-    throw new ValidationError("Name must be at least 2 characters");
-  }
-  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) {
-    throw new ValidationError("A valid email address is required");
-  }
-  validatePasswordStrength(password);
-
-  const existing = await repos.users.findByEmail(normalizedEmail);
-  if (existing) {
-    throw new ConflictError("An account with this email already exists");
-  }
+  const { trimmedName, normalizedEmail } = await validateNewAccountInput(
+    { name, email, password },
+    repos
+  );
 
   const user = await repos.users.create({
     ...(repos.driver === "mongo" ? {} : { id: `u-student-${crypto.randomUUID()}` }),
-    name: name.trim(),
+    name: trimmedName,
     email: normalizedEmail,
     role: "Student",
     passwordHash: hashPassword(password),
@@ -211,7 +211,7 @@ async function registerUser({ name, email, password, role = "Student" }, repos) 
     createdAt: new Date().toISOString(),
   });
 
-  await createAuditEntry(repos, {
+  await recordAuditEntry(repos, {
     action: "USER_REGISTERED",
     actorId: user.id,
     targetId: user.id,
@@ -226,26 +226,18 @@ async function createUserByAdmin({ name, email, password, role = "Teacher" }, ac
   if (!actor || actor.role !== "Admin") {
     throw new AuthorizationError("Only administrators can provision user accounts");
   }
-  if (!name || typeof name !== "string" || name.trim().length < 2) {
-    throw new ValidationError("Name must be at least 2 characters");
-  }
-  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) {
-    throw new ValidationError("A valid email address is required");
-  }
-  validatePasswordStrength(password);
   if (!ALLOWED_ROLES.has(role)) {
     throw new ValidationError('Role must be "Student", "Teacher", or "Admin"');
   }
 
-  const existing = await repos.users.findByEmail(normalizedEmail);
-  if (existing) {
-    throw new ConflictError("An account with this email already exists");
-  }
+  const { trimmedName, normalizedEmail } = await validateNewAccountInput(
+    { name, email, password },
+    repos
+  );
 
   const user = await repos.users.create({
     ...(repos.driver === "mongo" ? {} : { id: `u-${role.toLowerCase()}-${crypto.randomUUID()}` }),
-    name: name.trim(),
+    name: trimmedName,
     email: normalizedEmail,
     role,
     passwordHash: hashPassword(password),
@@ -254,7 +246,7 @@ async function createUserByAdmin({ name, email, password, role = "Teacher" }, ac
     createdAt: new Date().toISOString(),
   });
 
-  await createAuditEntry(repos, {
+  await recordAuditEntry(repos, {
     action: "USER_PROVISIONED_BY_ADMIN",
     actorId: actor.id,
     targetId: user.id,
@@ -274,7 +266,7 @@ async function loginUser({ email, password }, repos) {
       ? await repos.users.findForAuthenticationByEmail(normalizedEmail)
       : await repos.users.findByEmail(normalizedEmail);
   if (!user || !verifyPassword(password, user.passwordHash)) {
-    await createAuditEntry(repos, {
+    await recordAuditEntry(repos, {
       action: "LOGIN_FAILED",
       actorId: user ? user.id : null,
       targetId: normalizedEmail,
@@ -283,7 +275,7 @@ async function loginUser({ email, password }, repos) {
     throw new AuthenticationError("Invalid email or password.", null, "INVALID_CREDENTIALS");
   }
   if (user.active === false) {
-    await createAuditEntry(repos, {
+    await recordAuditEntry(repos, {
       action: "LOGIN_DENIED_INACTIVE",
       actorId: user.id,
       targetId: user.id,
@@ -295,7 +287,7 @@ async function loginUser({ email, password }, repos) {
       "ACCOUNT_UNAVAILABLE"
     );
   }
-  await createAuditEntry(repos, {
+  await recordAuditEntry(repos, {
     action: "LOGIN_SUCCEEDED",
     actorId: user.id,
     targetId: user.id,
@@ -315,7 +307,7 @@ async function logoutUser(actor, repos) {
   }
   const nextVersion = (Number(user.tokenVersion) || 1) + 1;
   await repos.users.update(user.id, { tokenVersion: nextVersion });
-  await createAuditEntry(repos, {
+  await recordAuditEntry(repos, {
     action: "USER_LOGGED_OUT",
     actorId: user.id,
     targetId: user.id,
@@ -376,7 +368,7 @@ async function updateUserAdmin(userId, { role, active }, actor, repos) {
 
   const updated =
     Object.keys(patch).length > 0 ? await repos.users.update(userId, patch) : target;
-  await createAuditEntry(repos, {
+  await recordAuditEntry(repos, {
     action: "USER_UPDATED_BY_ADMIN",
     actorId: actor.id,
     targetId: userId,
@@ -393,7 +385,7 @@ async function listAuditLogs(actor, repos) {
 }
 
 async function recordAuthorizationDenial({ actor, path, method, requiredRoles }, repos) {
-  await createAuditEntry(repos, {
+  await recordAuditEntry(repos, {
     action: "ACCESS_DENIED_403",
     actorId: actor ? actor.id : null,
     targetId: path || null,

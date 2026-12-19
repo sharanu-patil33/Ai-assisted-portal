@@ -1,10 +1,10 @@
 // client/src/dashboards/TeacherDashboard.jsx
 // FR-04, FR-22, FR-23: Class average, score distribution, topic performance,
 // struggling topic alerts, students needing attention, most-asked doubts, CSV export, and topic creation.
-
 import React, { useEffect, useRef, useState } from "react";
 import { analyticsApi, coursesApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
+import { ErrorState, LoadingState } from "../components/ui";
 import TeacherAnalyticsChartsSection from "./TeacherAnalyticsChartsSection";
 import TeacherPerformanceDetails from "./TeacherPerformanceDetails";
 
@@ -103,8 +103,8 @@ export default function TeacherDashboard({ course, refreshKey, onCourseUpdated }
     }
   }
 
-  if (error) return <div className="alert alert-error">{error}</div>;
-  if (!dashboard) return <div className="card">Loading class analytics...</div>;
+  if (error) return <ErrorState message={error} />;
+  if (!dashboard) return <LoadingState label="Loading class analytics..." />;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>

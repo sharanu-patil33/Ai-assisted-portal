@@ -145,23 +145,42 @@ function errorHandler(err, req, res, _next) {
     res.setHeader("X-Request-Id", String(requestId));
   }
 
-  res.status(status).json({
-    success: false,
-    code: reasonCode,
-    message: safeMessage,
-    requestId,
-    error: {
-      code: canonicalCode,
+  res.status(status).json(
+    formatErrorEnvelope({
       reasonCode,
+      canonicalCode,
       message: safeMessage,
       details: safeDetails,
       requestId,
+    })
+  );
+}
+
+function formatErrorEnvelope({
+  reasonCode,
+  canonicalCode = reasonCode,
+  message,
+  details,
+  requestId = null,
+}) {
+  return {
+    success: false,
+    code: reasonCode,
+    message,
+    ...(requestId ? { requestId } : {}),
+    error: {
+      code: canonicalCode,
+      reasonCode,
+      message,
+      ...(details !== undefined ? { details } : {}),
+      ...(requestId ? { requestId } : {}),
     },
-  });
+  };
 }
 
 module.exports = {
   errorHandler,
+  formatErrorEnvelope,
   mapStatusCode,
   mapErrorCode,
   mapReasonCode,

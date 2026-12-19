@@ -3,6 +3,7 @@
 
 const mongoose = require("mongoose");
 const { ValidationError, InfrastructureError } = require("../../../models/domainErrors");
+const { mapMongoError } = require("./mongoErrors");
 
 const HEX24_RE = /^[a-fA-F0-9]{24}$/;
 
@@ -190,6 +191,58 @@ function buildDateRangeFilter({ since = null, fromDate = null, toDate = null } =
   return Object.keys(range).length > 0 ? range : null;
 }
 
+function toUniqueObjectIds(ids = []) {
+  const uniqueOids = [];
+  const seen = new Set();
+  for (const rawId of Array.isArray(ids) ? ids : []) {
+    const oid = toQueryObjectId(rawId);
+    if (!oid) continue;
+    const key = oid.toHexString();
+    if (!seen.has(key)) {
+      seen.add(key);
+      uniqueOids.push(oid);
+    }
+  }
+  return uniqueOids;
+}
+
+function sanitizeUpdatePatch(patch = {}, extraStripFields = []) {
+  const safePatch = { ...patch };
+  delete safePatch.id;
+  delete safePatch._id;
+  for (const field of extraStripFields) {
+    delete safePatch[field];
+  }
+  return safePatch;
+}
+
+async function executeLeanList(
+  Model,
+  query,
+  {
+    sort = null,
+    select = null,
+    pagination = null,
+    session = null,
+    mapper = (d) => toPlainDto(d),
+    operation = "repository.list",
+  } = {}
+) {
+  try {
+    const page = resolvePagination(pagination || {});
+    let q = Model.find(query);
+    if (sort) q = q.sort(sort);
+    if (select) q = q.select(select);
+    if (page.offset) q = q.skip(page.offset);
+    if (page.limit) q = q.limit(page.limit);
+    if (session) q = q.session(session);
+    const docs = await q.lean().exec();
+    return docs.map((d) => mapper(d));
+  } catch (err) {
+    throw mapMongoError(err, operation);
+  }
+}
+
 module.exports = {
   ensureMongoConnected,
   isValidHexObjectId,
@@ -197,6 +250,7 @@ module.exports = {
   requireNonEmptyString,
   toObjectId,
   toQueryObjectId,
+  toUniqueObjectIds,
   optionalIdToMongoDoc,
   toPlainDto,
   toPlainUserDto,
@@ -205,4 +259,6 @@ module.exports = {
   buildSessionOption,
   resolvePagination,
   buildDateRangeFilter,
+  sanitizeUpdatePatch,
+  executeLeanList,
 };

@@ -1,6 +1,7 @@
 // client/src/dashboards/StudentAnalyticsSection.jsx
 import React, { useState } from "react";
-import { Printer, Filter, Flame } from "lucide-react";
+import { Printer, Filter, Flame, ArrowRight, PlayCircle } from "lucide-react";
+import { Badge, Button, Card, ProgressBar } from "../components/ui";
 import {
   LineTrendChart,
   VerticalBarChart,
@@ -9,8 +10,11 @@ import {
 } from "../components/AnalyticsCharts";
 
 export default function StudentAnalyticsSection({
+  user,
+  courseId,
   dashboard,
   overview,
+  topRecommendation = null,
   filterTopicId,
   filterFromDate,
   filterToDate,
@@ -19,6 +23,8 @@ export default function StudentAnalyticsSection({
   onChangeToDate,
   onApplyFilters,
   onResetFilters,
+  onNavigateTarget,
+  onStartRecommendedQuiz,
 }) {
   const [activityWindowMode, setActivityWindowMode] = useState("daily14d");
 
@@ -43,10 +49,10 @@ export default function StudentAnalyticsSection({
     detail: `${d.correctAnswers}/${d.totalQuestions} correct`,
     color:
       d.difficulty === "hard"
-        ? "#0f172a"
+        ? "#57232E"
         : d.difficulty === "medium"
-        ? "#2563eb"
-        : "#15803d",
+        ? "#762F3D"
+        : "#15803D",
   }));
 
   return (
@@ -55,39 +61,108 @@ export default function StudentAnalyticsSection({
         <h2 style={{ margin: 0 }}>
           Student Learning Analytics Report — {dashboard.courseCode}: {dashboard.courseTitle}
         </h2>
-        <div style={{ fontSize: "0.85rem", color: "#475569", marginTop: 4 }}>
+        <div style={{ fontSize: "0.85rem", color: "#525252", marginTop: 4 }}>
           Generated {new Date().toLocaleString()}
         </div>
       </div>
 
+      <Card
+        className="no-print"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 16,
+          background: "var(--primary-soft)",
+          borderColor: "var(--primary-border)",
+        }}
+      >
+        <div style={{ flex: "1 1 320px" }}>
+          <div style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--primary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            {user?.name ? `Welcome back, ${user.name}` : "Continue Learning"}
+          </div>
+          <h3 style={{ margin: "4px 0 4px", fontSize: "1.08rem", color: "var(--text)" }}>
+            {topRecommendation
+              ? `Next Step: ${topRecommendation.topicTitle || "Recommended Study"}`
+              : "All topics are strong — keep practicing"}
+          </h3>
+          <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-muted)" }}>
+            {topRecommendation
+              ? topRecommendation.reason || topRecommendation.message
+              : `Continue reviewing ${dashboard.courseCode} materials or challenge yourself with an adaptive quiz.`}
+          </p>
+        </div>
+
+        <div className="row wrap" style={{ gap: 8 }}>
+          {topRecommendation?.materialLink && onNavigateTarget && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                onNavigateTarget({
+                  tab: "materials",
+                  courseId,
+                  topicId: topRecommendation.targetTopicId || topRecommendation.topicId,
+                  materialId: topRecommendation.materialLink.materialId,
+                })
+              }
+            >
+              Open Material
+            </Button>
+          )}
+          <Button
+            onClick={() =>
+              onStartRecommendedQuiz &&
+              onStartRecommendedQuiz(
+                topRecommendation?.practiceQuizLink || { topicId: "" }
+              )
+            }
+          >
+            <PlayCircle size={15} />
+            {topRecommendation ? "Continue Learning" : "Start Practice Quiz"}
+            <ArrowRight size={14} />
+          </Button>
+        </div>
+      </Card>
+
       {overview && (overview.courses || []).length > 0 && (
-        <div className="card-subtle" style={{ padding: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 8 }}>
-            <strong style={{ fontSize: "0.92rem", color: "var(--navy)" }}>
-              Cross-Course Learning Overview ({overview.totalCoursesEnrolled} Enrolled Course
-              {overview.totalCoursesEnrolled === 1 ? "" : "s"})
+        <Card subtle style={{ padding: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 10,
+              marginBottom: 8,
+            }}
+          >
+            <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>
+              Enrolled Courses ({overview.totalCoursesEnrolled})
             </strong>
-            <div style={{ display: "flex", gap: 12, fontSize: "0.82rem", color: "var(--text-muted)", flexWrap: "wrap" }}>
+            <div className="row wrap" style={{ gap: 14, fontSize: "0.82rem", color: "var(--text-muted)" }}>
               <span>Overall Completion: <strong>{overview.overallCompletionPercent}%</strong></span>
               <span>Overall Quiz Avg: <strong>{overview.overallAvgQuizScore}%</strong></span>
               <span>Total Attempts: <strong>{overview.totalAttempts}</strong></span>
-              <span>All-Course Active Days (30d): <strong>{overview.studyConsistency?.activeDaysLast30 || 0}</strong></span>
+              <span>Active Days (30d): <strong>{overview.studyConsistency?.activeDaysLast30 || 0}</strong></span>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             {overview.courses.map((c) => (
-              <div key={c.courseId} className="badge badge-navy" style={{ padding: "5px 10px" }}>
-                {c.courseCode}: {c.progressPercent}% topics • {c.avgQuizScore}% quiz avg
-              </div>
+              <Badge key={c.courseId} tone={c.courseId === courseId ? "burgundy" : "neutral"}>
+                {c.courseCode}: {c.progressPercent}% topics • {c.avgQuizScore}% avg
+              </Badge>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       <form className="filter-bar no-print" onSubmit={onApplyFilters}>
         <div className="filter-field" style={{ flex: 1 }}>
-          <label>Topic Filter</label>
+          <label htmlFor="student-topic-filter">Topic Filter</label>
           <select
+            id="student-topic-filter"
             className="select"
             value={filterTopicId}
             onChange={(e) => onChangeTopicId(e.target.value)}
@@ -101,8 +176,9 @@ export default function StudentAnalyticsSection({
           </select>
         </div>
         <div className="filter-field">
-          <label>From Date</label>
+          <label htmlFor="student-from-date">From Date</label>
           <input
+            id="student-from-date"
             type="date"
             className="input"
             value={filterFromDate}
@@ -110,84 +186,80 @@ export default function StudentAnalyticsSection({
           />
         </div>
         <div className="filter-field">
-          <label>To Date</label>
+          <label htmlFor="student-to-date">To Date</label>
           <input
+            id="student-to-date"
             type="date"
             className="input"
             value={filterToDate}
             onChange={(e) => onChangeToDate(e.target.value)}
           />
         </div>
-        <button type="submit" className="btn btn-primary btn-sm">
+        <Button type="submit" size="sm">
           <Filter size={14} /> Apply
-        </button>
-        <button type="button" className="btn btn-outline btn-sm" onClick={onResetFilters}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={onResetFilters}>
           Reset
-        </button>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => window.print()}>
           <Printer size={14} /> Print PDF Report
-        </button>
+        </Button>
       </form>
 
       <div className="grid-4">
-        <div className="card">
-          <div style={{ fontSize: "0.78rem", color: "var(--text-subtle)", fontWeight: 600 }}>
+        <Card>
+          <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)", fontWeight: 600 }}>
             OVERALL PROGRESS
           </div>
-          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--navy)", margin: "4px 0" }}>
+          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--text)", margin: "4px 0 8px" }}>
             {dashboard.overallProgress}%
           </div>
-          <div className="progress-track">
-            <div
-              className="progress-fill"
-              style={{ width: `${dashboard.overallProgress}%`, background: "var(--blue)" }}
-            />
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: 6 }}>
+          <ProgressBar value={dashboard.overallProgress} />
+          <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", marginTop: 8 }}>
             {dashboard.completedTopics} done • {dashboard.topicsInProgressCount || 0} active • {notStartedCount} not started
           </div>
-        </div>
+        </Card>
 
-        <div className="card">
-          <div style={{ fontSize: "0.78rem", color: "var(--text-subtle)", fontWeight: 600 }}>
+        <Card>
+          <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)", fontWeight: 600 }}>
             QUIZ PERFORMANCE
           </div>
-          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--navy)", margin: "4px 0" }}>
+          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--primary)", margin: "4px 0 6px" }}>
             {dashboard.avgQuizScore}%
           </div>
-          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+          <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
             {quizStats.totalCorrect ?? 0}/{quizStats.totalAnswered ?? 0} answers correct ({dashboard.totalAttempts} attempts)
           </div>
-        </div>
+        </Card>
 
-        <div className="card">
-          <div style={{ fontSize: "0.78rem", color: "var(--text-subtle)", fontWeight: 600 }}>
+        <Card>
+          <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)", fontWeight: 600 }}>
             STUDY CONSISTENCY
           </div>
-          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--blue)", margin: "4px 0", display: "flex", alignItems: "center", gap: 6 }}>
-            <Flame size={20} color="#d97706" /> {consistency.currentStreakDays || 0}d streak
+          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--text)", margin: "4px 0 6px", display: "flex", alignItems: "center", gap: 6 }}>
+            <Flame size={20} color="#B45309" /> {consistency.currentStreakDays || 0}d streak
           </div>
-          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+          <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
             {consistency.activeDaysLast7 || 0}/7d active • {consistency.activeDaysLast30 || 0}/30d active
           </div>
-        </div>
+        </Card>
 
-        <div className="card">
-          <div style={{ fontSize: "0.78rem", color: "var(--text-subtle)", fontWeight: 600 }}>
+        <Card>
+          <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)", fontWeight: 600 }}>
             MATERIAL COVERAGE & RISK
           </div>
-          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--green)", margin: "4px 0" }}>
+          <div style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--green)", margin: "4px 0 6px" }}>
             {matCoverage.readCount || 0}/{matCoverage.totalMaterials || 0}
           </div>
-          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-            Materials read ({matCoverage.coveragePercent || 0}%) • Weak topics: <strong>{dashboard.weakAreas.length}</strong>
+          <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+            Materials studied ({matCoverage.coveragePercent || 0}%) • Weak topics: <strong>{dashboard.weakAreas.length}</strong>
           </div>
-        </div>
+        </Card>
       </div>
 
       <div className="grid-2">
-        <div className="card">
-          <h3 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--navy)" }}>
+        <Card>
+          <h3 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--text)" }}>
             Quiz Score Trajectory
           </h3>
           <LineTrendChart
@@ -197,29 +269,29 @@ export default function StudentAnalyticsSection({
             detailKey="detail"
             emptyText="Complete a quiz in this course to plot your score trend."
           />
-        </div>
+        </Card>
 
-        <div className="card">
-          <h3 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--navy)" }}>
+        <Card>
+          <h3 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--text)" }}>
             Topic Mastery Distribution
           </h3>
           <DoughnutChart
             centerValue={`${dashboard.totalTopics}`}
             centerLabel="Topics"
             segments={[
-              { label: "Strong (>=75%)", value: dashboard.strongAreas.length, color: "#15803d" },
-              { label: "Moderate (50-74%)", value: moderateCount, color: "#d97706" },
-              { label: "Weak (<50%)", value: dashboard.weakAreas.length, color: "#b91c1c" },
-              { label: "Not Started", value: notStartedCount, color: "#94a3b8" },
+              { label: "Strong (>=75%)", value: dashboard.strongAreas.length, color: "#15803D" },
+              { label: "Moderate (50-74%)", value: moderateCount, color: "#B45309" },
+              { label: "Weak (<50%)", value: dashboard.weakAreas.length, color: "#B91C1C" },
+              { label: "Not Started", value: notStartedCount, color: "#A3A3A3" },
             ]}
             emptyText="No topics defined in this course filter."
           />
-        </div>
+        </Card>
       </div>
 
       <div className="grid-2">
-        <div className="card">
-          <h3 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--navy)" }}>
+        <Card>
+          <h3 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--text)" }}>
             Accuracy by Quiz Difficulty
           </h3>
           <VerticalBarChart
@@ -228,28 +300,30 @@ export default function StudentAnalyticsSection({
             suffix="%"
             emptyText="No graded quiz attempts match the current filter."
           />
-        </div>
+        </Card>
 
-        <div className="card">
+        <Card>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-            <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--navy)" }}>
-              Activity Frequency (Timestamped Events)
+            <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--text)" }}>
+              Activity Frequency
             </h3>
-            <div style={{ display: "flex", gap: 6 }} className="no-print">
-              <button
-                type="button"
-                className={`btn btn-sm ${activityWindowMode === "daily14d" ? "btn-primary" : "btn-outline"}`}
+            <div className="row" style={{ gap: 6 }}>
+              <Button
+                variant={activityWindowMode === "daily14d" ? "primary" : "outline"}
+                size="sm"
+                className="no-print"
                 onClick={() => setActivityWindowMode("daily14d")}
               >
                 14 Days
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${activityWindowMode === "weekly4w" ? "btn-primary" : "btn-outline"}`}
+              </Button>
+              <Button
+                variant={activityWindowMode === "weekly4w" ? "primary" : "outline"}
+                size="sm"
+                className="no-print"
                 onClick={() => setActivityWindowMode("weekly4w")}
               >
                 4 Weeks
-              </button>
+              </Button>
             </div>
           </div>
           <ActivitySeriesChart
@@ -259,7 +333,7 @@ export default function StudentAnalyticsSection({
                 : dashboard.activityTrends?.daily14d || []
             }
           />
-        </div>
+        </Card>
       </div>
     </>
   );

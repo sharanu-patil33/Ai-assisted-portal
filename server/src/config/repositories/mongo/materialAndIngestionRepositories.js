@@ -17,6 +17,8 @@ const {
   toPlainDto,
   buildSessionOption,
   resolvePagination,
+  sanitizeUpdatePatch,
+  executeLeanList,
 } = require("./mongoMappers");
 
 class MaterialRepository {
@@ -29,22 +31,18 @@ class MaterialRepository {
     ensureMongoConnected("materials.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
-    try {
-      const query = { courseId: courseOid };
-      if (!includeDeleted) query.deletedAt = null;
-      if (!includeHidden) query.active = true;
-      if (topicId) query.topicId = String(topicId);
 
-      const page = resolvePagination({ limit, offset });
-      let q = Material.find(query).sort({ createdAt: -1 });
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "materials.listByCourse");
-    }
+    const query = { courseId: courseOid };
+    if (!includeDeleted) query.deletedAt = null;
+    if (!includeHidden) query.active = true;
+    if (topicId) query.topicId = String(topicId);
+
+    return executeLeanList(Material, query, {
+      sort: { createdAt: -1 },
+      pagination: { limit, offset },
+      session: options.session,
+      operation: "materials.listByCourse",
+    });
   }
 
   async findById(materialId, courseId, options = {}) {
@@ -99,10 +97,7 @@ class MaterialRepository {
     const courseOid = toQueryObjectId(courseId);
     if (!matOid || !courseOid) return null;
     try {
-      const safePatch = { ...patch };
-      delete safePatch.id;
-      delete safePatch._id;
-      delete safePatch.courseId;
+      const safePatch = sanitizeUpdatePatch(patch, ["courseId"]);
       if (safePatch.version !== undefined && safePatch.currentVersion === undefined) {
         safePatch.currentVersion = safePatch.version;
         delete safePatch.version;
@@ -138,19 +133,16 @@ class MaterialVersionRepository {
     const matOid = toQueryObjectId(materialId);
     const courseOid = toQueryObjectId(courseId);
     if (!matOid || !courseOid) return [];
-    try {
-      const page = resolvePagination({ limit, offset });
-      let q = MaterialVersion.find({ courseId: courseOid, materialId: matOid }).sort({
-        version: -1,
-      });
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "materialVersions.listByMaterial");
-    }
+    return executeLeanList(
+      MaterialVersion,
+      { courseId: courseOid, materialId: matOid },
+      {
+        sort: { version: -1 },
+        pagination: { limit, offset },
+        session: options.session,
+        operation: "materialVersions.listByMaterial",
+      }
+    );
   }
 
   async findByMaterialAndVersion(materialId, version, courseId, options = {}) {
@@ -275,30 +267,25 @@ class MaterialChunkRepository {
     ensureMongoConnected("chunks.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
-    try {
-      const query = { courseId: courseOid };
-      if (activeOnly) {
-        query.active = true;
-        query.approved = true;
-      }
-      if (topicId) query.topicId = String(topicId);
-      if (materialId) {
-        const matOid = toQueryObjectId(materialId);
-        if (!matOid) return [];
-        query.materialId = matOid;
-      }
-
-      const page = resolvePagination({ limit, offset });
-      let q = MaterialChunk.find(query).sort({ materialId: 1, version: -1, pageNumber: 1 });
-      if (includeText === false) q = q.select("-text");
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "chunks.listByCourse");
+    const query = { courseId: courseOid };
+    if (activeOnly) {
+      query.active = true;
+      query.approved = true;
     }
+    if (topicId) query.topicId = String(topicId);
+    if (materialId) {
+      const matOid = toQueryObjectId(materialId);
+      if (!matOid) return [];
+      query.materialId = matOid;
+    }
+
+    return executeLeanList(MaterialChunk, query, {
+      sort: { materialId: 1, version: -1, pageNumber: 1 },
+      select: includeText === false ? "-text" : null,
+      pagination: { limit, offset },
+      session: options.session,
+      operation: "chunks.listByCourse",
+    });
   }
 
   async searchByCourseText(
@@ -427,19 +414,15 @@ class IngestionJobRepository {
     ensureMongoConnected("jobs.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
-    try {
-      const query = { courseId: courseOid };
-      if (status) query.status = status;
-      const page = resolvePagination({ limit, offset });
-      let q = IngestionJob.find(query).sort({ createdAt: -1 });
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "jobs.listByCourse");
-    }
+
+    const query = { courseId: courseOid };
+    if (status) query.status = status;
+    return executeLeanList(IngestionJob, query, {
+      sort: { createdAt: -1 },
+      pagination: { limit, offset },
+      session: options.session,
+      operation: "jobs.listByCourse",
+    });
   }
 
   async findById(jobId, options = {}) {
@@ -553,9 +536,7 @@ class IngestionJobRepository {
     const jobOid = toQueryObjectId(jobId);
     if (!jobOid) return null;
     try {
-      const safePatch = { ...patch };
-      delete safePatch.id;
-      delete safePatch._id;
+      const safePatch = sanitizeUpdatePatch(patch);
       if (safePatch.nextRunAt) safePatch.nextRunAt = new Date(safePatch.nextRunAt);
       if (safePatch.lockedAt !== undefined && safePatch.lockedAt !== null) {
         safePatch.lockedAt = new Date(safePatch.lockedAt);

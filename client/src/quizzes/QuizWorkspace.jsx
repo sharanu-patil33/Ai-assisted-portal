@@ -1,8 +1,8 @@
 // client/src/quizzes/QuizWorkspace.jsx
 // FR-13 to FR-16 & FR-24: Student Adaptive Quizzes + Auto-grading + Flagging;
 // Teacher MCQ Generation, Approval Queue & Feedback Review.
-
 import React, { useEffect, useMemo, useState } from "react";
+import { ErrorState } from "../components/ui";
 import StudentQuizView from "./StudentQuizView";
 import TeacherQuizBankView from "./TeacherQuizBankView";
 
@@ -39,7 +39,7 @@ export default function QuizWorkspace({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      {error && <div className="alert alert-error">{error}</div>}
+      <ErrorState message={error} onDismiss={() => setError("")} />
       {notice && <div className="alert alert-info">{notice}</div>}
 
       {isTeacherOrAdmin ? (

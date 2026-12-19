@@ -10,6 +10,15 @@ function sanitizeFileNameSlug(raw) {
   return cleaned || "course";
 }
 
+function extractCourseFilters(query = {}) {
+  return {
+    topicId: query.topicId || null,
+    studentId: query.studentId || null,
+    fromDate: query.fromDate || null,
+    toDate: query.toDate || null,
+  };
+}
+
 function createAnalyticsRoutes(adapters, authMiddleware) {
   const router = express.Router();
   router.use(authMiddleware.authenticate);
@@ -30,12 +39,7 @@ function createAnalyticsRoutes(adapters, authMiddleware) {
         req.params.courseId,
         req.user,
         adapters.repos,
-        {
-          topicId: req.query.topicId || null,
-          fromDate: req.query.fromDate || null,
-          toDate: req.query.toDate || null,
-          studentId: req.query.studentId || null,
-        }
+        extractCourseFilters(req.query)
       );
       res.json({ dashboard });
     })
@@ -47,13 +51,10 @@ function createAnalyticsRoutes(adapters, authMiddleware) {
       const result = await analyticsService.listStudentActivities(
         req.params.courseId,
         {
-          topicId: req.query.topicId || null,
+          ...extractCourseFilters(req.query),
           type: req.query.type || null,
-          fromDate: req.query.fromDate || null,
-          toDate: req.query.toDate || null,
           limit: req.query.limit,
           offset: req.query.offset,
-          studentId: req.query.studentId || null,
         },
         req.user,
         adapters.repos
@@ -70,12 +71,7 @@ function createAnalyticsRoutes(adapters, authMiddleware) {
         req.params.courseId,
         req.user,
         adapters.repos,
-        {
-          topicId: req.query.topicId || null,
-          studentId: req.query.studentId || null,
-          fromDate: req.query.fromDate || null,
-          toDate: req.query.toDate || null,
-        }
+        extractCourseFilters(req.query)
       );
       res.json({ dashboard });
     })
@@ -90,12 +86,7 @@ function createAnalyticsRoutes(adapters, authMiddleware) {
         req.params.courseId,
         req.user,
         adapters.repos,
-        {
-          topicId: req.query.topicId || null,
-          studentId: req.query.studentId || null,
-          fromDate: req.query.fromDate || null,
-          toDate: req.query.toDate || null,
-        }
+        extractCourseFilters(req.query)
       );
       const csv = analyticsService.buildTeacherCsvExport(dashboard, section);
       const safeCode = sanitizeFileNameSlug(dashboard.courseCode);

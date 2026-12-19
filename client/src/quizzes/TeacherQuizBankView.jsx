@@ -3,6 +3,15 @@ import React, { useEffect, useState } from "react";
 import { Sparkles, Check, X, Edit3 } from "lucide-react";
 import { quizzesApi, feedbackApi, materialsApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  FormField,
+  Input,
+  Select,
+} from "../components/ui";
 
 export default function TeacherQuizBankView({
   course,
@@ -114,14 +123,13 @@ export default function TeacherQuizBankView({
   return (
     <>
       <form className="card" onSubmit={handleGenerateMcqs}>
-        <h3 style={{ margin: "0 0 10px", fontSize: "1rem", color: "var(--navy)", display: "flex", alignItems: "center", gap: 7 }}>
-          <Sparkles size={17} color="var(--blue)" /> Generate Grounded MCQs from Course Content
+        <h3 style={{ margin: "0 0 12px", fontSize: "1.02rem", color: "var(--text)", display: "flex", alignItems: "center", gap: 7 }}>
+          <Sparkles size={17} color="var(--primary)" /> Generate Grounded MCQs from Course Content
         </h3>
         <div className="grid-4" style={{ alignItems: "end" }}>
-          <div>
-            <label className="label">Topic</label>
-            <select
-              className="select"
+          <FormField label="Topic" htmlFor="gen-mcq-topic" required>
+            <Select
+              id="gen-mcq-topic"
               value={selectedTopicId}
               onChange={(e) => {
                 onSelectTopic(e.target.value);
@@ -134,12 +142,12 @@ export default function TeacherQuizBankView({
                   {t.title}
                 </option>
               ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Approved Material</label>
-            <select
-              className="select"
+            </Select>
+          </FormField>
+
+          <FormField label="Approved material" htmlFor="gen-mcq-material" optional>
+            <Select
+              id="gen-mcq-material"
               value={selectedMaterialId}
               onChange={(e) => setSelectedMaterialId(e.target.value)}
               disabled={generating}
@@ -152,13 +160,13 @@ export default function TeacherQuizBankView({
                     {m.fileName} (v{m.version})
                   </option>
                 ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Difficulty & Count</label>
-            <div style={{ display: "flex", gap: 6 }}>
-              <select
-                className="select"
+            </Select>
+          </FormField>
+
+          <FormField label="Difficulty & question count" htmlFor="gen-mcq-difficulty" required>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Select
+                id="gen-mcq-difficulty"
                 value={genDifficulty}
                 onChange={(e) => setGenDifficulty(e.target.value)}
                 disabled={generating}
@@ -166,185 +174,188 @@ export default function TeacherQuizBankView({
                 <option value="easy">Easy</option>
                 <option value="medium">Medium</option>
                 <option value="hard">Hard</option>
-              </select>
-              <input
+              </Select>
+              <Input
                 type="number"
                 min={1}
                 max={10}
-                className="input"
-                style={{ width: 72 }}
+                style={{ width: 82 }}
+                placeholder="3"
                 value={genCount}
                 onChange={(e) => setGenCount(e.target.value)}
                 disabled={generating}
+                aria-label="Number of questions"
               />
             </div>
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={generating}>
+          </FormField>
+
+          <Button type="submit" disabled={generating}>
             <Sparkles size={15} /> {generating ? "Generating..." : "Generate MCQs"}
-          </button>
+          </Button>
         </div>
       </form>
 
-      <div className="card">
-        <h3 style={{ margin: "0 0 12px", fontSize: "1rem", color: "var(--navy)" }}>
+      <Card>
+        <h3 style={{ margin: "0 0 12px", fontSize: "1.02rem", color: "var(--text)" }}>
           Question Bank & Teacher Approval Queue ({bankQuestions.length})
         </h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {bankQuestions.map((q) => (
-            <div key={q.id} className="card-subtle">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <span
-                    className={`badge ${
-                      q.status === "APPROVED"
-                        ? "badge-green"
-                        : q.status === "REJECTED"
-                        ? "badge-red"
-                        : "badge-amber"
-                    }`}
-                  >
-                    {q.status}
-                  </span>
-                  <span className="badge badge-navy">{q.difficulty}</span>
-                  <span className="badge badge-blue">
-                    {topicMap.get(q.topicId)?.title || q.topicId}
-                  </span>
-                </div>
-
-                <div style={{ display: "flex", gap: 6 }}>
-                  {q.status !== "APPROVED" && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleReviewQuestion(q.id, "APPROVE")}
-                    >
-                      <Check size={13} /> Approve
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => {
-                      setEditingId(q.id);
-                      setEditPrompt(q.prompt);
-                      setEditOptions(
-                        Array.isArray(q.options) && q.options.length === 4 ? [...q.options] : ["", "", "", ""]
-                      );
-                      setEditCorrectIndex(Number.isInteger(q.correctIndex) ? q.correctIndex : 0);
-                      setEditExplanation(q.explanation || "");
-                    }}
-                  >
-                    <Edit3 size={13} /> Edit
-                  </button>
-                  {q.status !== "REJECTED" && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleReviewQuestion(q.id, "REJECT")}
-                    >
-                      <X size={13} /> Reject
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {editingId === q.id ? (
-                <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <input
-                    className="input"
-                    value={editPrompt}
-                    onChange={(e) => setEditPrompt(e.target.value)}
-                    placeholder="Question prompt"
-                  />
-                  <div className="grid-2">
-                    {editOptions.map((opt, optIdx) => (
-                      <div key={optIdx} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <input
-                          type="radio"
-                          name={`edit-correct-${q.id}`}
-                          checked={editCorrectIndex === optIdx}
-                          onChange={() => setEditCorrectIndex(optIdx)}
-                          title="Mark as correct option"
-                        />
-                        <input
-                          className="input"
-                          value={opt}
-                          onChange={(e) => {
-                            const next = [...editOptions];
-                            next[optIdx] = e.target.value;
-                            setEditOptions(next);
-                          }}
-                          placeholder={`Option ${optIdx + 1}`}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <input
-                    className="input"
-                    value={editExplanation}
-                    onChange={(e) => setEditExplanation(e.target.value)}
-                    placeholder="Explanation"
-                  />
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() =>
-                        handleReviewQuestion(q.id, "EDIT_AND_APPROVE", {
-                          prompt: editPrompt,
-                          options: editOptions,
-                          correctIndex: editCorrectIndex,
-                          explanation: editExplanation,
-                        })
+        {bankQuestions.length === 0 ? (
+          <EmptyState
+            title="No questions in the bank yet"
+            description="Generate grounded MCQs from your indexed course materials above."
+          />
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {bankQuestions.map((q) => (
+              <Card subtle key={q.id}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    <Badge
+                      tone={
+                        q.status === "APPROVED"
+                          ? "success"
+                          : q.status === "REJECTED"
+                          ? "danger"
+                          : "warning"
                       }
                     >
-                      Save & Approve
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => setEditingId(null)}
+                      {q.status}
+                    </Badge>
+                    <Badge tone="neutral">{q.difficulty}</Badge>
+                    <Badge tone="burgundy">
+                      {topicMap.get(q.topicId)?.title || q.topicId}
+                    </Badge>
+                  </div>
+
+                  <div className="row" style={{ gap: 6 }}>
+                    {q.status !== "APPROVED" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleReviewQuestion(q.id, "APPROVE")}
+                      >
+                        <Check size={13} /> Approve
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setEditingId(q.id);
+                        setEditPrompt(q.prompt);
+                        setEditOptions(
+                          Array.isArray(q.options) && q.options.length === 4 ? [...q.options] : ["", "", "", ""]
+                        );
+                        setEditCorrectIndex(Number.isInteger(q.correctIndex) ? q.correctIndex : 0);
+                        setEditExplanation(q.explanation || "");
+                      }}
                     >
-                      Cancel
-                    </button>
+                      <Edit3 size={13} /> Edit
+                    </Button>
+                    {q.status !== "REJECTED" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleReviewQuestion(q.id, "REJECT")}
+                      >
+                        <X size={13} /> Reject
+                      </Button>
+                    )}
                   </div>
                 </div>
-              ) : (
-                <div style={{ fontWeight: 600, marginTop: 8, fontSize: "0.92rem" }}>{q.prompt}</div>
-              )}
 
-              <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginTop: 6 }}>
-                Correct: <strong>{q.options[q.correctIndex]}</strong> • Source: {q.sourceFile} (p. {q.sourcePage})
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+                {editingId === q.id ? (
+                  <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <FormField label="Question prompt" required>
+                      <Input
+                        value={editPrompt}
+                        onChange={(e) => setEditPrompt(e.target.value)}
+                        placeholder="Enter question text"
+                      />
+                    </FormField>
+                    <div className="grid-2">
+                      {editOptions.map((opt, optIdx) => (
+                        <div key={optIdx} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            type="radio"
+                            name={`edit-correct-${q.id}`}
+                            checked={editCorrectIndex === optIdx}
+                            onChange={() => setEditCorrectIndex(optIdx)}
+                            title="Mark as correct option"
+                          />
+                          <Input
+                            value={opt}
+                            onChange={(e) => {
+                              const next = [...editOptions];
+                              next[optIdx] = e.target.value;
+                              setEditOptions(next);
+                            }}
+                            placeholder={`Enter option ${optIdx + 1}`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <FormField label="Explanation" required>
+                      <Input
+                        value={editExplanation}
+                        onChange={(e) => setEditExplanation(e.target.value)}
+                        placeholder="Explain why the selected answer is correct"
+                      />
+                    </FormField>
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          handleReviewQuestion(q.id, "EDIT_AND_APPROVE", {
+                            prompt: editPrompt,
+                            options: editOptions,
+                            correctIndex: editCorrectIndex,
+                            explanation: editExplanation,
+                          })
+                        }
+                      >
+                        Save & Approve
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setEditingId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontWeight: 600, marginTop: 8, fontSize: "0.92rem" }}>{q.prompt}</div>
+                )}
 
-      <div className="card">
-        <h3 style={{ margin: "0 0 12px", fontSize: "1rem", color: "var(--navy)" }}>
+                <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginTop: 6 }}>
+                  Correct: <strong>{q.options[q.correctIndex]}</strong> • Source: {q.sourceFile} (p. {q.sourcePage})
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <h3 style={{ margin: "0 0 12px", fontSize: "1.02rem", color: "var(--text)" }}>
           Student Feedback & Flagged Items Review Queue ({feedbackItems.length})
         </h3>
         {feedbackItems.length === 0 ? (
-          <p style={{ color: "var(--text-subtle)", fontSize: "0.88rem", margin: 0 }}>
-            No feedback flags submitted for this course.
-          </p>
+          <EmptyState title="No feedback flags submitted for this course" />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {feedbackItems.map((fb) => (
-              <div key={fb.id} className="card-subtle">
+              <Card subtle key={fb.id}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <span className="badge badge-navy">{fb.targetType}</span>
-                    <span className={`badge ${fb.status === "PENDING" ? "badge-amber" : "badge-green"}`}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <Badge tone="neutral">{fb.targetType}</Badge>
+                    <Badge tone={fb.status === "PENDING" ? "warning" : "success"}>
                       {fb.status}
-                    </span>
+                    </Badge>
                   </div>
                   {fb.status === "PENDING" && (
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() =>
                           openFeedbackReviewPrompt(
                             fb.id,
@@ -354,21 +365,21 @@ export default function TeacherQuizBankView({
                         }
                       >
                         Correct / Disable
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => openFeedbackReviewPrompt(fb.id, "RESOLVED", false)}
                       >
                         Resolve
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => openFeedbackReviewPrompt(fb.id, "DISMISSED", false)}
                       >
                         Dismiss
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -377,9 +388,9 @@ export default function TeacherQuizBankView({
                     style={{
                       marginTop: 10,
                       padding: 10,
-                      borderRadius: 8,
+                      borderRadius: "var(--radius-md)",
                       border: "1px solid var(--border)",
-                      background: "#ffffff",
+                      background: "var(--surface)",
                       display: "flex",
                       flexDirection: "column",
                       gap: 8,
@@ -388,29 +399,27 @@ export default function TeacherQuizBankView({
                     <label className="label" style={{ margin: 0, fontSize: "0.8rem" }}>
                       Optional teacher resolution note ({pendingFeedbackReview.status})
                     </label>
-                    <input
-                      className="input"
+                    <Input
                       value={teacherReviewNote}
                       onChange={(e) => setTeacherReviewNote(e.target.value)}
-                      placeholder="Reviewed and updated"
+                      placeholder="Enter a short resolution note"
                     />
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button
+                        size="sm"
                         disabled={submittingReviewNote}
                         onClick={handleReviewFeedbackConfirm}
                       >
                         {submittingReviewNote ? "Saving..." : "Confirm Review"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         disabled={submittingReviewNote}
                         onClick={() => setPendingFeedbackReview(null)}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -418,7 +427,7 @@ export default function TeacherQuizBankView({
                   <strong>Reason:</strong> {fb.reason || fb.rating}
                 </div>
                 {fb.excerpt && (
-                  <div style={{ fontSize: "0.8rem", color: "var(--text-subtle)", marginTop: 4 }}>
+                  <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 4 }}>
                     Excerpt: “{fb.excerpt}”
                   </div>
                 )}
@@ -427,11 +436,11 @@ export default function TeacherQuizBankView({
                     Teacher note: {fb.teacherNote}
                   </div>
                 )}
-              </div>
+              </Card>
             ))}
           </div>
         )}
-      </div>
+      </Card>
     </>
   );
 }

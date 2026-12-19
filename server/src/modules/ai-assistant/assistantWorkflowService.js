@@ -7,6 +7,7 @@ const assistantService = require("./assistantService");
 const analyticsService = require("../analytics/analyticsService");
 const { assertCourseAccess } = require("../courses/courseService");
 const { ValidationError } = require("../../models/domainErrors");
+const { recordAuditEntry } = require("../../models/auditEntry");
 
 const MAX_QUESTION_CHARS = 1000;
 const INJECTION_Q =
@@ -87,6 +88,24 @@ async function clearCourseHistory(courseId, user, repos) {
   return { cleared: true };
 }
 
+async function buildInjectionBlockedResult({ courseId, user, repos, mode, extra = {} }) {
+  await recordAuditEntry(repos, {
+    action: "PROMPT_INJECTION_BLOCKED",
+    actorId: user.id,
+    targetId: courseId,
+    details: { mode },
+  });
+  return {
+    ...extra,
+    answered: false,
+    explanation: null,
+    example: null,
+    citations: [],
+    reason: "Request blocked: cannot override course grounding rules or reveal hidden instructions.",
+    history: await loadCourseHistory(courseId, user.id, repos),
+  };
+}
+
 async function askCourseAssistant(
   { courseId, question, explanationLevel = "standard", minRelevanceScore = null },
   user,
@@ -96,25 +115,13 @@ async function askCourseAssistant(
   const sanitizedQuestion = validateAndSanitizeQuestion(question, "question");
 
   if (INJECTION_Q.test(sanitizedQuestion)) {
-    await adapters.repos.auditLogs.create({
-      ...(adapters.repos.driver === "mongo" ? {} : { id: `aud-${crypto.randomUUID()}` }),
-      action: "PROMPT_INJECTION_BLOCKED",
-      actorId: user.id,
-      targetId: courseId,
-      details: { mode: "ask" },
-      createdAt: new Date().toISOString(),
+    return buildInjectionBlockedResult({
+      courseId,
+      user,
+      repos: adapters.repos,
+      mode: "ask",
+      extra: { messageId: null, inScope: false, detectedTopicId: null },
     });
-    return {
-      messageId: null,
-      inScope: false,
-      detectedTopicId: null,
-      answered: false,
-      explanation: null,
-      example: null,
-      citations: [],
-      reason: "Request blocked: cannot override course grounding rules or reveal hidden instructions.",
-      history: await loadCourseHistory(courseId, user.id, adapters.repos),
-    };
   }
 
   const defaultThreshold = Number(process.env.AI_RELEVANCE_THRESHOLD) || 0.15;
@@ -155,7 +162,7 @@ async function askCourseAssistant(
   const safeExample = cited.example
     ? stripUnsafeOutputPreservingLines(cited.example)
     : null;
-  const messageId = `msg-${Date.now()}`;
+  const messageId = `msg-${crypto.randomUUID()}`;
   const assistantText = cited.answered
     ? safeExplanation
     : `${cited.reason}. Please ask questions related to the uploaded materials for this course.`;
@@ -167,7 +174,7 @@ async function askCourseAssistant(
     const conv = await adapters.repos.conversations.upsert(courseId, user.id, {
       lastActiveAt: new Date(),
     });
-    const studentTurn = await adapters.repos.messages.create({
+    await adapters.repos.messages.create({
       conversationId: conv.id,
       courseId,
       studentId: user.id,
@@ -192,8 +199,6 @@ async function askCourseAssistant(
     });
     returnedMessageId = assistantTurn.id;
     updatedHistory = await loadCourseHistory(courseId, user.id, adapters.repos);
-    // keep studentTurn referenced intentionally
-    void studentTurn;
   } else {
     const priorMessages = await loadCourseHistory(courseId, user.id, adapters.repos);
     updatedHistory = [
@@ -267,23 +272,13 @@ async function followUpCourseAssistant(
       : "";
 
   if (sanitizedMessage && INJECTION_Q.test(sanitizedMessage)) {
-    await adapters.repos.auditLogs.create({
-      ...(adapters.repos.driver === "mongo" ? {} : { id: `aud-${crypto.randomUUID()}` }),
-      action: "PROMPT_INJECTION_BLOCKED",
-      actorId: user.id,
-      targetId: courseId,
-      details: { mode: mode || "follow_up" },
-      createdAt: new Date().toISOString(),
+    return buildInjectionBlockedResult({
+      courseId,
+      user,
+      repos: adapters.repos,
+      mode: mode || "follow_up",
+      extra: { mode },
     });
-    return {
-      answered: false,
-      mode,
-      explanation: null,
-      example: null,
-      citations: [],
-      reason: "Request blocked: cannot override course grounding rules or reveal hidden instructions.",
-      history: await loadCourseHistory(courseId, user.id, adapters.repos),
-    };
   }
 
   const history = await loadCourseHistory(courseId, user.id, adapters.repos);
@@ -345,7 +340,7 @@ async function followUpCourseAssistant(
       });
     }
 
-    const messageId = `msg-${Date.now()}`;
+    const messageId = `msg-${crypto.randomUUID()}`;
     if (adapters.repos.messages) {
       const conv = await adapters.repos.conversations.upsert(courseId, user.id, {
         lastActiveAt: new Date(),

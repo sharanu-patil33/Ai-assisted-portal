@@ -2,6 +2,7 @@
 // Layer 3: Feedback and Human-in-the-Loop Review domain service (FR-24)
 
 const { ValidationError, NotFoundError } = require("../../models/domainErrors");
+const { buildAuditEntry } = require("../../models/auditEntry");
 const { assertCourseAccess } = require("../courses/courseService");
 
 const ALLOWED_TARGET_TYPES = new Set(["AI_ANSWER", "QUIZ_QUESTION"]);
@@ -78,14 +79,13 @@ async function reviewFeedback(
   const questionPatch = shouldRejectQuestion
     ? { status: "REJECTED", reviewedBy: user.id, reviewedAt: now }
     : null;
-  const auditEntry = {
-    ...(repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
+  const auditEntry = buildAuditEntry(repos, {
     action: "FEEDBACK_REVIEWED",
     actorId: user.id,
     targetId: feedbackId,
     details: { courseId, status, disableTarget: Boolean(disableTarget) },
     createdAt: now,
-  };
+  });
 
   if (
     repos.transactions &&

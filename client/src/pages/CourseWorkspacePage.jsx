@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Shield,
 } from "lucide-react";
+import { LoadingState, PageHeader } from "../components/ui";
 
 const StudentDashboard = lazy(() => import("../dashboards/StudentDashboard"));
 const TeacherDashboard = lazy(() => import("../dashboards/TeacherDashboard"));
@@ -94,8 +95,15 @@ export default function CourseWorkspacePage({
   }
 
   return (
-    <div>
-      <div className="tabs">
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="no-print">
+        <PageHeader
+          title={`${course.code} — ${course.title}`}
+          subtitle={course.description || "Explore materials, ask grounded questions, and track mastery."}
+        />
+      </div>
+
+      <div className="tabs no-print">
         <button
           type="button"
           className={`tab-btn ${activeTab === "dashboard" ? "active" : ""}`}
@@ -141,13 +149,7 @@ export default function CourseWorkspacePage({
         )}
       </div>
 
-      <Suspense
-        fallback={
-          <div className="card" style={{ padding: 24, color: "var(--text-subtle)" }}>
-            Loading section...
-          </div>
-        }
-      >
+      <Suspense fallback={<LoadingState label="Loading section..." />}>
         {activeTab === "dashboard" &&
           (isTeacherOrAdmin ? (
             <TeacherDashboard
@@ -157,6 +159,7 @@ export default function CourseWorkspacePage({
             />
           ) : (
             <StudentDashboard
+              user={user}
               course={course}
               refreshKey={refreshKey}
               onNavigateTab={setActiveTab}
@@ -198,4 +201,3 @@ export default function CourseWorkspacePage({
     </div>
   );
 }
-

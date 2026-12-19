@@ -6,6 +6,7 @@ const {
   ValidationError,
   MaterialNotFoundError,
 } = require("../../models/domainErrors");
+const { recordAuditEntry } = require("../../models/auditEntry");
 const { assertCourseAccess, findTopicInCourse } = require("../courses/courseService");
 const analyticsService = require("../analytics/analyticsService");
 const {
@@ -160,7 +161,7 @@ async function createOrUpdateMaterial(
       uploadedBy: user.id,
       createdAt: now,
       updatedAt: now,
-      versions: [{ version: 1, fileName: fileName.trim(), status: "PENDING", createdAt: now }],
+      versions: [{ version: 1, fileName: safeFileName, status: "PENDING", createdAt: now }],
     });
   }
 
@@ -215,8 +216,7 @@ async function createOrUpdateMaterial(
     updatedAt: now,
   });
 
-  await repos.auditLogs.create({
-    ...(repos.driver === "mongo" ? {} : { id: `aud-${crypto.randomUUID()}` }),
+  await recordAuditEntry(repos, {
     action: materialId ? "MATERIAL_VERSION_UPLOADED" : "MATERIAL_UPLOADED",
     actorId: user.id,
     targetId: material.id,
@@ -272,13 +272,11 @@ async function setMaterialVisibility({ courseId, materialId, active }, user, rep
     await indexAdapter.deactivateMaterialChunks({ materialId, courseId });
   }
 
-  await repos.auditLogs.create({
-    ...(repos.driver === "mongo" ? {} : { id: `aud-${Date.now()}` }),
+  await recordAuditEntry(repos, {
     action: nextActive ? "MATERIAL_RESTORED" : "MATERIAL_HIDDEN",
     actorId: user.id,
     targetId: materialId,
     details: { courseId, active: nextActive },
-    createdAt: new Date().toISOString(),
   });
 
   return updated;

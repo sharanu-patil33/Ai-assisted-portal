@@ -1,6 +1,8 @@
 // server/src/middleware/rateLimiter.js
 // Layer 2: Fixed-window in-memory HTTP rate limiter (SEC-06, ADR-015)
 
+const { formatErrorEnvelope } = require("./errorHandler");
+
 function createRateLimiter({
   windowMs = 15 * 60 * 1000,
   maxRequests = 60,
@@ -31,22 +33,15 @@ function createRateLimiter({
 
     if (entry.count > maxRequests) {
       const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-      const message = "Too many requests. Please wait a moment and try again.";
-      const requestId = req.requestId || null;
       res.setHeader("Retry-After", String(retryAfterSeconds));
-      return res.status(429).json({
-        success: false,
-        code: "RATE_LIMIT_EXCEEDED",
-        message,
-        ...(requestId ? { requestId } : {}),
-        error: {
-          code: "RATE_LIMIT_EXCEEDED",
+      return res.status(429).json(
+        formatErrorEnvelope({
           reasonCode: "RATE_LIMIT_EXCEEDED",
-          message,
+          message: "Too many requests. Please wait a moment and try again.",
           details: { retryAfterSeconds },
-          ...(requestId ? { requestId } : {}),
-        },
-      });
+          requestId: req.requestId || null,
+        })
+      );
     }
 
     next();

@@ -2,11 +2,25 @@
 // Layer 4: Course-Scoped LocalStore Repository Implementations (ADR-003, ADR-009 Option B)
 
 const { ValidationError } = require("../../models/domainErrors");
+const { recommendationsMatch } = require("../../models/recommendationSnapshot");
 
 function requireCourseId(courseId, operation) {
   if (!courseId || typeof courseId !== "string") {
     throw new ValidationError(`courseId is required for ${operation}`);
   }
+}
+
+function findCourseScoped(collection, id, courseId, operation) {
+  requireCourseId(courseId, operation);
+  return collection.find((item) => item.id === id && item.courseId === courseId) || null;
+}
+
+function updateCourseScoped(collection, id, courseId, patch, operation, store) {
+  const item = findCourseScoped(collection, id, courseId, operation);
+  if (!item) return null;
+  Object.assign(item, patch);
+  store.save();
+  return item;
 }
 
 function toMs(value) {
@@ -19,6 +33,24 @@ function paginateItems(items, { limit = null, offset = 0 } = {}) {
   const start = Math.max(0, Number(offset) || 0);
   const lim = limit !== null && limit !== undefined ? Math.max(1, Number(limit) || 50) : null;
   return lim !== null ? items.slice(start, start + lim) : items.slice(start);
+}
+
+function filterAndSortByDate(
+  items,
+  { dateField, fromDate = null, toDate = null, matchFn, limit = null, offset = 0 }
+) {
+  const fromMs = toMs(fromDate);
+  const toMsVal = toMs(toDate);
+  const filtered = items
+    .filter((item) => {
+      if (matchFn && !matchFn(item)) return false;
+      const itemMs = toMs(item[dateField]);
+      if (fromMs !== null && (itemMs === null || itemMs < fromMs)) return false;
+      if (toMsVal !== null && (itemMs === null || itemMs > toMsVal)) return false;
+      return true;
+    })
+    .sort((a, b) => new Date(b[dateField]) - new Date(a[dateField]));
+  return paginateItems(filtered, { limit, offset });
 }
 
 function createLocalRepositories(store) {
@@ -64,13 +96,6 @@ function createLocalRepositories(store) {
       },
     },
     courses: {
-      findByIds(ids = []) {
-        const idSet = new Set((Array.isArray(ids) ? ids : []).filter(Boolean));
-        if (idSet.size === 0) return [];
-        return store.data.users
-          .filter((u) => idSet.has(u.id))
-          .map(({ passwordHash, ...safe }) => safe);
-      },
       listAll() {
         return store.data.courses;
       },
@@ -128,12 +153,7 @@ function createLocalRepositories(store) {
         );
       },
       findById(materialId, courseId) {
-        requireCourseId(courseId, "materials.findById");
-        return (
-          store.data.materials.find(
-            (m) => m.id === materialId && m.courseId === courseId
-          ) || null
-        );
+        return findCourseScoped(store.data.materials, materialId, courseId, "materials.findById");
       },
       create(material) {
         store.data.materials.push(material);
@@ -141,14 +161,14 @@ function createLocalRepositories(store) {
         return material;
       },
       update(materialId, courseId, patch) {
-        requireCourseId(courseId, "materials.update");
-        const mat = store.data.materials.find(
-          (m) => m.id === materialId && m.courseId === courseId
+        return updateCourseScoped(
+          store.data.materials,
+          materialId,
+          courseId,
+          patch,
+          "materials.update",
+          store
         );
-        if (!mat) return null;
-        Object.assign(mat, patch);
-        store.save();
-        return mat;
       },
     },
     jobs: {
@@ -229,12 +249,7 @@ function createLocalRepositories(store) {
         );
       },
       findById(questionId, courseId) {
-        requireCourseId(courseId, "questions.findById");
-        return (
-          store.data.questions.find(
-            (q) => q.id === questionId && q.courseId === courseId
-          ) || null
-        );
+        return findCourseScoped(store.data.questions, questionId, courseId, "questions.findById");
       },
       findByIds(questionIds = [], courseId) {
         requireCourseId(courseId, "questions.findByIds");
@@ -249,15 +264,21 @@ function createLocalRepositories(store) {
         store.save();
         return question;
       },
-      update(questionId, courseId, patch) {
-        requireCourseId(courseId, "questions.update");
-        const q = store.data.questions.find(
-          (item) => item.id === questionId && item.courseId === courseId
-        );
-        if (!q) return null;
-        Object.assign(q, patch);
+      createMany(questions = []) {
+        if (!Array.isArray(questions) || questions.length === 0) return [];
+        store.data.questions.push(...questions);
         store.save();
-        return q;
+        return questions;
+      },
+      update(questionId, courseId, patch) {
+        return updateCourseScoped(
+          store.data.questions,
+          questionId,
+          courseId,
+          patch,
+          "questions.update",
+          store
+        );
       },
     },
     attempts: {
@@ -275,20 +296,18 @@ function createLocalRepositories(store) {
         } = {}
       ) {
         requireCourseId(courseId, "attempts.listByStudentAndCourse");
-        const fromMs = toMs(fromDate);
-        const toMsVal = toMs(toDate);
-        const filtered = store.data.quizAttempts
-          .filter((a) => {
-            if (a.studentId !== studentId || a.courseId !== courseId) return false;
-            if (topicId && a.topicId !== topicId) return false;
-            if (difficulty && a.difficulty !== difficulty) return false;
-            const subMs = toMs(a.submittedAt);
-            if (fromMs !== null && (subMs === null || subMs < fromMs)) return false;
-            if (toMsVal !== null && (subMs === null || subMs > toMsVal)) return false;
-            return true;
-          })
-          .sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
-        const page = paginateItems(filtered, { limit, offset });
+        const page = filterAndSortByDate(store.data.quizAttempts, {
+          dateField: "submittedAt",
+          fromDate,
+          toDate,
+          limit,
+          offset,
+          matchFn: (a) =>
+            a.studentId === studentId &&
+            a.courseId === courseId &&
+            (!topicId || a.topicId === topicId) &&
+            (!difficulty || a.difficulty === difficulty),
+        });
         return includeAnswers === false
           ? page.map(({ answers: _ignored, ...rest }) => rest)
           : page;
@@ -307,32 +326,24 @@ function createLocalRepositories(store) {
         } = {}
       ) {
         requireCourseId(courseId, "attempts.listByCourse");
-        const fromMs = toMs(fromDate);
-        const toMsVal = toMs(toDate);
-        const filtered = store.data.quizAttempts
-          .filter((a) => {
-            if (a.courseId !== courseId) return false;
-            if (topicId && a.topicId !== topicId) return false;
-            if (studentId && a.studentId !== studentId) return false;
-            if (difficulty && a.difficulty !== difficulty) return false;
-            const subMs = toMs(a.submittedAt);
-            if (fromMs !== null && (subMs === null || subMs < fromMs)) return false;
-            if (toMsVal !== null && (subMs === null || subMs > toMsVal)) return false;
-            return true;
-          })
-          .sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
-        const page = paginateItems(filtered, { limit, offset });
+        const page = filterAndSortByDate(store.data.quizAttempts, {
+          dateField: "submittedAt",
+          fromDate,
+          toDate,
+          limit,
+          offset,
+          matchFn: (a) =>
+            a.courseId === courseId &&
+            (!topicId || a.topicId === topicId) &&
+            (!studentId || a.studentId === studentId) &&
+            (!difficulty || a.difficulty === difficulty),
+        });
         return includeAnswers === false
           ? page.map(({ answers: _ignored, ...rest }) => rest)
           : page;
       },
       findById(attemptId, courseId) {
-        requireCourseId(courseId, "attempts.findById");
-        return (
-          store.data.quizAttempts.find(
-            (a) => a.id === attemptId && a.courseId === courseId
-          ) || null
-        );
+        return findCourseScoped(store.data.quizAttempts, attemptId, courseId, "attempts.findById");
       },
       create(attempt) {
         store.data.quizAttempts.push(attempt);
@@ -347,20 +358,18 @@ function createLocalRepositories(store) {
         { topicId = null, type = null, since = null, fromDate = null, toDate = null, limit = null, offset = 0 } = {}
       ) {
         requireCourseId(courseId, "activities.listByStudentAndCourse");
-        const fromMs = toMs(fromDate || since);
-        const toMsVal = toMs(toDate);
-        const filtered = store.data.activities
-          .filter((a) => {
-            if (a.studentId !== studentId || a.courseId !== courseId) return false;
-            if (topicId && a.topicId !== topicId) return false;
-            if (type && a.type !== type) return false;
-            const createdMs = toMs(a.createdAt);
-            if (fromMs !== null && (createdMs === null || createdMs < fromMs)) return false;
-            if (toMsVal !== null && (createdMs === null || createdMs > toMsVal)) return false;
-            return true;
-          })
-          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-        return paginateItems(filtered, { limit, offset });
+        return filterAndSortByDate(store.data.activities, {
+          dateField: "createdAt",
+          fromDate: fromDate || since,
+          toDate,
+          limit,
+          offset,
+          matchFn: (a) =>
+            a.studentId === studentId &&
+            a.courseId === courseId &&
+            (!topicId || a.topicId === topicId) &&
+            (!type || a.type === type),
+        });
       },
       countByStudentAndCourse(
         studentId,
@@ -400,21 +409,18 @@ function createLocalRepositories(store) {
         { topicId = null, studentId = null, type = null, since = null, fromDate = null, toDate = null, limit = null, offset = 0 } = {}
       ) {
         requireCourseId(courseId, "activities.listByCourse");
-        const fromMs = toMs(fromDate || since);
-        const toMsVal = toMs(toDate);
-        const filtered = store.data.activities
-          .filter((a) => {
-            if (a.courseId !== courseId) return false;
-            if (topicId && a.topicId !== topicId) return false;
-            if (studentId && a.studentId !== studentId) return false;
-            if (type && a.type !== type) return false;
-            const createdMs = toMs(a.createdAt);
-            if (fromMs !== null && (createdMs === null || createdMs < fromMs)) return false;
-            if (toMsVal !== null && (createdMs === null || createdMs > toMsVal)) return false;
-            return true;
-          })
-          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-        return paginateItems(filtered, { limit, offset });
+        return filterAndSortByDate(store.data.activities, {
+          dateField: "createdAt",
+          fromDate: fromDate || since,
+          toDate,
+          limit,
+          offset,
+          matchFn: (a) =>
+            a.courseId === courseId &&
+            (!topicId || a.topicId === topicId) &&
+            (!studentId || a.studentId === studentId) &&
+            (!type || a.type === type),
+        });
       },
       create(activity) {
         requireCourseId(activity && activity.courseId, "activities.create");
@@ -489,33 +495,7 @@ function createLocalRepositories(store) {
         const existing = store.data.recommendations.filter(
           (r) => r.courseId === courseId && r.studentId === studentId
         );
-        const normalizeRec = (rec) =>
-          JSON.stringify({
-            topicId: rec.topicId ? String(rec.topicId) : null,
-            severity: rec.severity || null,
-            classification: rec.classification || null,
-            masteryScore:
-              rec.masteryScore !== undefined && rec.masteryScore !== null
-                ? Number(rec.masteryScore)
-                : null,
-            recommendedDifficulty: rec.recommendedDifficulty || null,
-            prerequisiteWarning: rec.prerequisiteWarning ?? null,
-            message: rec.message || null,
-            materialId: rec.materialId ? String(rec.materialId) : null,
-            recommendationType: rec.recommendationType || null,
-            targetTopicId: rec.targetTopicId ? String(rec.targetTopicId) : null,
-            reason: rec.reason || null,
-            priority: rec.priority !== undefined && rec.priority !== null ? Number(rec.priority) : null,
-            evidenceSummary: rec.evidenceSummary ?? null,
-            unmetPrerequisiteIds: Array.isArray(rec.unmetPrerequisiteIds)
-              ? rec.unmetPrerequisiteIds.map(String)
-              : [],
-            actionTarget: rec.actionTarget ?? null,
-          });
-        if (
-          existing.length === incoming.length &&
-          existing.every((cur, idx) => normalizeRec(cur) === normalizeRec(incoming[idx]))
-        ) {
+        if (recommendationsMatch(existing, incoming)) {
           return existing;
         }
         store.data.recommendations = store.data.recommendations.filter(
@@ -539,12 +519,7 @@ function createLocalRepositories(store) {
         return store.data.feedback.filter((f) => f.courseId === courseId);
       },
       findById(feedbackId, courseId) {
-        requireCourseId(courseId, "feedback.findById");
-        return (
-          store.data.feedback.find(
-            (f) => f.id === feedbackId && f.courseId === courseId
-          ) || null
-        );
+        return findCourseScoped(store.data.feedback, feedbackId, courseId, "feedback.findById");
       },
       create(item) {
         store.data.feedback.push(item);
@@ -552,14 +527,14 @@ function createLocalRepositories(store) {
         return item;
       },
       update(feedbackId, courseId, patch) {
-        requireCourseId(courseId, "feedback.update");
-        const item = store.data.feedback.find(
-          (f) => f.id === feedbackId && f.courseId === courseId
+        return updateCourseScoped(
+          store.data.feedback,
+          feedbackId,
+          courseId,
+          patch,
+          "feedback.update",
+          store
         );
-        if (!item) return null;
-        Object.assign(item, patch);
-        store.save();
-        return item;
       },
     },
     notifications: {
@@ -637,11 +612,12 @@ function createLocalRepositories(store) {
       },
     },
     chunks: {
-      listByCourse(courseId, { activeOnly = true, includeText = true } = {}) {
+      listByCourse(courseId, { activeOnly = true, topicId = null, includeText = true } = {}) {
         requireCourseId(courseId, "chunks.listByCourse");
         const matched = store.data.chunks.filter(
           (c) =>
             c.courseId === courseId &&
+            (!topicId || c.topicId === topicId) &&
             (!activeOnly || (c.active === true && c.approved === true))
         );
         return includeText === false

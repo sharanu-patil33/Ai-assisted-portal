@@ -7,7 +7,7 @@ const cors = require("cors");
 
 const { createAdapters } = require("./config/adapters");
 const { createAuthMiddleware } = require("./middleware/authMiddleware");
-const { errorHandler } = require("./middleware/errorHandler");
+const { errorHandler, formatErrorEnvelope } = require("./middleware/errorHandler");
 const { securityHeaders } = require("./middleware/securityHeaders");
 const { createRateLimiter } = require("./middleware/rateLimiter");
 const { AuthorizationError } = require("./models/domainErrors");
@@ -151,20 +151,15 @@ function createApp(customStore = null, options = {}) {
 
   app.use((req, res) => {
     const requestId = req.requestId || crypto.randomUUID();
-    const message = "The requested resource could not be found.";
-    res.status(404).json({
-      success: false,
-      code: "ROUTE_NOT_FOUND",
-      message,
-      requestId,
-      error: {
-        code: "NOT_FOUND",
+    res.status(404).json(
+      formatErrorEnvelope({
         reasonCode: "ROUTE_NOT_FOUND",
-        message,
+        canonicalCode: "NOT_FOUND",
+        message: "The requested resource could not be found.",
         details: null,
         requestId,
-      },
-    });
+      })
+    );
   });
 
   app.use(errorHandler);

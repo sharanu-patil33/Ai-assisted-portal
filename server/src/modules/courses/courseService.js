@@ -89,9 +89,6 @@ async function assertCourseAccess(
   // SG-06 / ADR-010 (UNRESOLVED): Admin course-access governance boundary awaits stakeholder sign-off;
   // preserving existing Admin platform access without silently changing policy in Phase 2/3.
   if (user.role === "Admin") {
-    if (requireTeacherOwnership && course.teacherId !== user.id) {
-      return course;
-    }
     return course;
   }
 

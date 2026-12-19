@@ -8,12 +8,45 @@ const {
   requireCourseId,
   toObjectId,
   toQueryObjectId,
+  toUniqueObjectIds,
   optionalIdToMongoDoc,
   toPlainDto,
   buildSessionOption,
-  resolvePagination,
   buildDateRangeFilter,
+  sanitizeUpdatePatch,
+  executeLeanList,
 } = require("./mongoMappers");
+
+function mapQuestionCreatePayload(question = {}) {
+  requireCourseId(question && question.courseId, "questions.create");
+  return {
+    ...(question.id ? { _id: optionalIdToMongoDoc(question.id) } : {}),
+    courseId: toObjectId(question.courseId, "courseId"),
+    topicId: question.topicId,
+    prompt: question.prompt,
+    options: question.options,
+    correctIndex: Number(question.correctIndex),
+    explanation: question.explanation,
+    difficulty: question.difficulty,
+    status: question.status || "PENDING_REVIEW",
+    sourceFile: question.sourceFile,
+    sourcePage: Number(question.sourcePage),
+    ...(question.materialId
+      ? { materialId: toObjectId(question.materialId, "materialId") }
+      : {}),
+    ...(question.materialVersion
+      ? { materialVersion: Number(question.materialVersion) }
+      : {}),
+    ...(question.createdBy
+      ? { createdBy: toObjectId(question.createdBy, "createdBy") }
+      : {}),
+    reviewedBy: question.reviewedBy
+      ? toObjectId(question.reviewedBy, "reviewedBy")
+      : null,
+    reviewedAt: question.reviewedAt ? new Date(question.reviewedAt) : null,
+    ...(question.createdAt ? { createdAt: new Date(question.createdAt) } : {}),
+  };
+}
 
 class QuestionRepository {
   async listByCourse(
@@ -25,22 +58,18 @@ class QuestionRepository {
     ensureMongoConnected("questions.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
-    try {
-      const query = { courseId: courseOid };
-      if (topicId) query.topicId = String(topicId);
-      if (status) query.status = String(status);
-      if (difficulty) query.difficulty = String(difficulty);
 
-      const page = resolvePagination({ limit, offset });
-      let q = Question.find(query).sort({ createdAt: -1 });
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "questions.listByCourse");
-    }
+    const query = { courseId: courseOid };
+    if (topicId) query.topicId = String(topicId);
+    if (status) query.status = String(status);
+    if (difficulty) query.difficulty = String(difficulty);
+
+    return executeLeanList(Question, query, {
+      sort: { createdAt: -1 },
+      pagination: { limit, offset },
+      session: options.session,
+      operation: "questions.listByCourse",
+    });
   }
 
   async findById(questionId, courseId, options = {}) {
@@ -52,8 +81,7 @@ class QuestionRepository {
     try {
       const q = Question.findOne({ _id: qOid, courseId: courseOid });
       if (options.session) q.session(options.session);
-      const doc = await q.lean().exec();
-      return toPlainDto(doc);
+      return toPlainDto(await q.lean().exec());
     } catch (err) {
       throw mapMongoError(err, "questions.findById");
     }
@@ -63,64 +91,38 @@ class QuestionRepository {
     requireCourseId(courseId, "questions.findByIds");
     ensureMongoConnected("questions.findByIds");
     const courseOid = toQueryObjectId(courseId);
-    if (!courseOid) return [];
-    const qOids = [];
-    const seen = new Set();
-    for (const rawId of Array.isArray(questionIds) ? questionIds : []) {
-      const oid = toQueryObjectId(rawId);
-      if (!oid) continue;
-      const key = oid.toHexString();
-      if (!seen.has(key)) {
-        seen.add(key);
-        qOids.push(oid);
-      }
-    }
-    if (qOids.length === 0) return [];
-    try {
-      let q = Question.find({ _id: { $in: qOids }, courseId: courseOid });
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "questions.findByIds");
-    }
+    const qOids = toUniqueObjectIds(questionIds);
+    if (!courseOid || qOids.length === 0) return [];
+    return executeLeanList(
+      Question,
+      { _id: { $in: qOids }, courseId: courseOid },
+      { session: options.session, operation: "questions.findByIds" }
+    );
   }
 
   async create(question, options = {}) {
     ensureMongoConnected("questions.create");
-    requireCourseId(question && question.courseId, "questions.create");
     try {
-      const payload = {
-        ...(question.id ? { _id: optionalIdToMongoDoc(question.id) } : {}),
-        courseId: toObjectId(question.courseId, "courseId"),
-        topicId: question.topicId,
-        prompt: question.prompt,
-        options: question.options,
-        correctIndex: Number(question.correctIndex),
-        explanation: question.explanation,
-        difficulty: question.difficulty,
-        status: question.status || "PENDING_REVIEW",
-        sourceFile: question.sourceFile,
-        sourcePage: Number(question.sourcePage),
-        ...(question.materialId
-          ? { materialId: toObjectId(question.materialId, "materialId") }
-          : {}),
-        ...(question.materialVersion
-          ? { materialVersion: Number(question.materialVersion) }
-          : {}),
-        ...(question.createdBy
-          ? { createdBy: toObjectId(question.createdBy, "createdBy") }
-          : {}),
-        reviewedBy: question.reviewedBy
-          ? toObjectId(question.reviewedBy, "reviewedBy")
-          : null,
-        reviewedAt: question.reviewedAt ? new Date(question.reviewedAt) : null,
-        ...(question.createdAt ? { createdAt: new Date(question.createdAt) } : {}),
-      };
+      const payload = mapQuestionCreatePayload(question);
       const [created] = await Question.create([payload], buildSessionOption(options));
       return toPlainDto(created);
     } catch (err) {
       throw mapMongoError(err, "questions.create");
+    }
+  }
+
+  async createMany(questions = [], options = {}) {
+    ensureMongoConnected("questions.createMany");
+    if (!Array.isArray(questions) || questions.length === 0) return [];
+    try {
+      const docs = questions.map(mapQuestionCreatePayload);
+      const inserted = await Question.insertMany(docs, {
+        ordered: true,
+        ...buildSessionOption(options),
+      });
+      return inserted.map((d) => toPlainDto(d));
+    } catch (err) {
+      throw mapMongoError(err, "questions.createMany");
     }
   }
 
@@ -131,10 +133,7 @@ class QuestionRepository {
     const courseOid = toQueryObjectId(courseId);
     if (!qOid || !courseOid) return null;
     try {
-      const safePatch = { ...patch };
-      delete safePatch.id;
-      delete safePatch._id;
-      delete safePatch.courseId;
+      const safePatch = sanitizeUpdatePatch(patch, ["courseId"]);
       if (safePatch.reviewedBy !== undefined && safePatch.reviewedBy !== null) {
         safePatch.reviewedBy = toObjectId(safePatch.reviewedBy, "reviewedBy");
       }
@@ -190,24 +189,19 @@ class QuizAttemptRepository {
     const studentOid = toQueryObjectId(studentId);
     const courseOid = toQueryObjectId(courseId);
     if (!studentOid || !courseOid) return [];
-    try {
-      const query = { courseId: courseOid, studentId: studentOid };
-      if (topicId) query.topicId = String(topicId);
-      if (difficulty) query.difficulty = String(difficulty);
-      const dateRange = buildDateRangeFilter({ fromDate, toDate });
-      if (dateRange) query.submittedAt = dateRange;
+    const query = { courseId: courseOid, studentId: studentOid };
+    if (topicId) query.topicId = String(topicId);
+    if (difficulty) query.difficulty = String(difficulty);
+    const dateRange = buildDateRangeFilter({ fromDate, toDate });
+    if (dateRange) query.submittedAt = dateRange;
 
-      const page = resolvePagination({ limit, offset });
-      let q = QuizAttempt.find(query).sort({ submittedAt: -1 });
-      if (includeAnswers === false) q = q.select("-answers");
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "attempts.listByStudentAndCourse");
-    }
+    return executeLeanList(QuizAttempt, query, {
+      sort: { submittedAt: -1 },
+      select: includeAnswers === false ? "-answers" : null,
+      pagination: { limit, offset },
+      session: options.session,
+      operation: "attempts.listByStudentAndCourse",
+    });
   }
 
   async listByCourse(
@@ -228,29 +222,25 @@ class QuizAttemptRepository {
     ensureMongoConnected("attempts.listByCourse");
     const courseOid = toQueryObjectId(courseId);
     if (!courseOid) return [];
-    try {
-      const query = { courseId: courseOid };
-      if (topicId) query.topicId = String(topicId);
-      if (difficulty) query.difficulty = String(difficulty);
-      if (studentId) {
-        const studentOid = toQueryObjectId(studentId);
-        if (!studentOid) return [];
-        query.studentId = studentOid;
-      }
-      const dateRange = buildDateRangeFilter({ fromDate, toDate });
-      if (dateRange) query.submittedAt = dateRange;
 
-      const page = resolvePagination({ limit, offset });
-      let q = QuizAttempt.find(query).sort({ submittedAt: -1 });
-      if (includeAnswers === false) q = q.select("-answers");
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      return docs.map((d) => toPlainDto(d));
-    } catch (err) {
-      throw mapMongoError(err, "attempts.listByCourse");
+    const query = { courseId: courseOid };
+    if (topicId) query.topicId = String(topicId);
+    if (difficulty) query.difficulty = String(difficulty);
+    if (studentId) {
+      const studentOid = toQueryObjectId(studentId);
+      if (!studentOid) return [];
+      query.studentId = studentOid;
     }
+    const dateRange = buildDateRangeFilter({ fromDate, toDate });
+    if (dateRange) query.submittedAt = dateRange;
+
+    return executeLeanList(QuizAttempt, query, {
+      sort: { submittedAt: -1 },
+      select: includeAnswers === false ? "-answers" : null,
+      pagination: { limit, offset },
+      session: options.session,
+      operation: "attempts.listByCourse",
+    });
   }
 
   async findById(attemptId, courseId, options = {}) {

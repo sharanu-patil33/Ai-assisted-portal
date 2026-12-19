@@ -11,7 +11,7 @@ const {
   optionalIdToMongoDoc,
   toPlainDto,
   buildSessionOption,
-  resolvePagination,
+  executeLeanList,
 } = require("./mongoMappers");
 
 class ConversationRepository {
@@ -78,20 +78,18 @@ class MessageRepository {
     const convOid = toQueryObjectId(conversationId);
     const courseOid = toQueryObjectId(courseId);
     if (!convOid || !courseOid) return [];
-    try {
-      const page = resolvePagination({ limit, offset });
-      let q = Message.find({ conversationId: convOid, courseId: courseOid }).sort({
-        createdAt: -1,
-      });
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      const mapped = docs.map((d) => toPlainDto(d));
-      return chronological ? mapped.reverse() : mapped;
-    } catch (err) {
-      throw mapMongoError(err, "messages.listByConversation");
-    }
+
+    const mapped = await executeLeanList(
+      Message,
+      { conversationId: convOid, courseId: courseOid },
+      {
+        sort: { createdAt: -1 },
+        pagination: { limit, offset },
+        session: options.session,
+        operation: "messages.listByConversation",
+      }
+    );
+    return chronological ? mapped.reverse() : mapped;
   }
 
   async listByStudentAndCourse(
@@ -105,20 +103,18 @@ class MessageRepository {
     const courseOid = toQueryObjectId(courseId);
     const studentOid = toQueryObjectId(studentId);
     if (!courseOid || !studentOid) return [];
-    try {
-      const page = resolvePagination({ limit, offset });
-      let q = Message.find({ courseId: courseOid, studentId: studentOid }).sort({
-        createdAt: -1,
-      });
-      if (page.offset) q = q.skip(page.offset);
-      if (page.limit) q = q.limit(page.limit);
-      if (options.session) q = q.session(options.session);
-      const docs = await q.lean().exec();
-      const mapped = docs.map((d) => toPlainDto(d));
-      return chronological ? mapped.reverse() : mapped;
-    } catch (err) {
-      throw mapMongoError(err, "messages.listByStudentAndCourse");
-    }
+
+    const mapped = await executeLeanList(
+      Message,
+      { courseId: courseOid, studentId: studentOid },
+      {
+        sort: { createdAt: -1 },
+        pagination: { limit, offset },
+        session: options.session,
+        operation: "messages.listByStudentAndCourse",
+      }
+    );
+    return chronological ? mapped.reverse() : mapped;
   }
 
   async create(message, options = {}) {

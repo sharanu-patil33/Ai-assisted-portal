@@ -12,7 +12,6 @@ const {
 } = require("../src/config/mongoConnection");
 const { ALL_MODELS } = require("../src/config/repositories/mongo/models");
 const {
-  createMongoRepositories,
   runInTransaction,
   mapMongoError,
   UserRepository,

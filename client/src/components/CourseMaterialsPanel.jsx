@@ -1,16 +1,26 @@
 // client/src/components/CourseMaterialsPanel.jsx
 // FR-05, FR-06, FR-07: Material Upload (PDF/DOCX/PPTX/TXT), Topic Tagging,
 // Version Tracking, Hide/Restore, and PENDING/INDEXED/FAILED Ingestion Status.
-
 import React, { useEffect, useRef, useState } from "react";
 import { UploadCloud, Eye, EyeOff, RefreshCw, FileText, CheckCircle } from "lucide-react";
 import { materialsApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  FormField,
+  Input,
+  Select,
+  Textarea,
+} from "./ui";
 
-function getStatusBadge(status) {
-  if (status === "INDEXED") return "badge badge-green";
-  if (status === "FAILED") return "badge badge-red";
-  return "badge badge-amber";
+function getStatusTone(status) {
+  if (status === "INDEXED") return "success";
+  if (status === "FAILED") return "danger";
+  return "warning";
 }
 
 export default function CourseMaterialsPanel({
@@ -30,7 +40,6 @@ export default function CourseMaterialsPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // Upload form state (Teacher)
   const [topicId, setTopicId] = useState(topics[0]?.id || "");
   const [file, setFile] = useState(null);
   const [fileName, setFileName] = useState("");
@@ -117,7 +126,6 @@ export default function CourseMaterialsPanel({
       setIsScanned(false);
 
       await loadMaterials();
-      // Poll briefly so user sees PENDING -> INDEXED/FAILED transition
       if (refreshTimerRef.current) {
         clearTimeout(refreshTimerRef.current);
       }
@@ -165,27 +173,24 @@ export default function CourseMaterialsPanel({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      {error && <div className="alert alert-error">{error}</div>}
+      <ErrorState message={error} onDismiss={() => setError("")} />
       {notice && <div className="alert alert-info">{notice}</div>}
 
       {isTeacherOrAdmin && (
         <form className="card" onSubmit={handleUpload}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--navy)" }}>
-                Upload or Update Course Material
-              </h3>
-              <p style={{ margin: "2px 0 0", fontSize: "0.84rem", color: "var(--text-subtle)" }}>
-                Supports PDF, DOCX, PPTX, TXT. Background worker extracts/OCRs and indexes by topic.
-              </p>
-            </div>
+          <div style={{ marginBottom: 14 }}>
+            <h3 style={{ margin: 0, fontSize: "1.02rem", color: "var(--text)" }}>
+              Upload or Update Course Material
+            </h3>
+            <p style={{ margin: "3px 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              Supports PDF, DOCX, PPTX, and TXT. Uploaded documents are indexed automatically by topic.
+            </p>
           </div>
 
           <div className="grid-3" style={{ marginBottom: 12 }}>
-            <div>
-              <label className="label">Target Topic</label>
-              <select
-                className="select"
+            <FormField label="Target topic" htmlFor="material-topic" required>
+              <Select
+                id="material-topic"
                 value={topicId}
                 onChange={(e) => setTopicId(e.target.value)}
               >
@@ -194,23 +199,25 @@ export default function CourseMaterialsPanel({
                     {t.title}
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </FormField>
 
-            <div>
-              <label className="label">Upload File (PDF / DOCX / PPTX / TXT)</label>
-              <input
+            <FormField
+              label="Choose a file"
+              htmlFor="material-file-input"
+              hint="PDF, DOCX, PPTX, or TXT"
+            >
+              <Input
+                id="material-file-input"
                 type="file"
                 accept=".pdf,.docx,.pptx,.txt"
-                className="input"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
               />
-            </div>
+            </FormField>
 
-            <div>
-              <label className="label">Version Target (Optional Update)</label>
-              <select
-                className="select"
+            <FormField label="Version target" htmlFor="material-version-target" optional>
+              <Select
+                id="material-version-target"
                 value={updateMaterialId}
                 onChange={(e) => setUpdateMaterialId(e.target.value)}
               >
@@ -220,33 +227,41 @@ export default function CourseMaterialsPanel({
                     Update {m.fileName} (currently v{m.version})
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </FormField>
           </div>
 
           {!file && (
             <div style={{ marginBottom: 12 }}>
-              <label className="label">Or Enter File Name (e.g. Lecture5_Notes.txt / .pdf)</label>
-              <input
-                className="input"
-                placeholder="e.g. Lecture5_Interfaces.pdf"
-                value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
-              />
+              <FormField
+                label="Material title / file name"
+                htmlFor="material-filename-text"
+                hint="Required only if you paste text notes instead of uploading a file."
+              >
+                <Input
+                  id="material-filename-text"
+                  placeholder="Enter material title (e.g. Lecture5_Interfaces.pdf)"
+                  value={fileName}
+                  onChange={(e) => setFileName(e.target.value)}
+                />
+              </FormField>
             </div>
           )}
 
           <div style={{ marginBottom: 12 }}>
-            <label className="label">
-              Extracted / Lecture Content Text (Optional for binary PDF/DOCX or direct notes)
-            </label>
-            <textarea
-              className="textarea"
-              rows={3}
-              placeholder="Paste lecture text or leave blank when uploading a plain .txt file..."
-              value={contentText}
-              onChange={(e) => setContentText(e.target.value)}
-            />
+            <FormField
+              label="Lecture content text"
+              htmlFor="material-content-text"
+              optional
+            >
+              <Textarea
+                id="material-content-text"
+                rows={3}
+                placeholder="Paste lecture notes or leave blank when uploading a binary file"
+                value={contentText}
+                onChange={(e) => setContentText(e.target.value)}
+              />
+            </FormField>
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
@@ -259,30 +274,35 @@ export default function CourseMaterialsPanel({
               Scanned PDF (route through OCR adapter)
             </label>
 
-            <button type="submit" className="btn btn-primary" disabled={uploading}>
+            <Button type="submit" disabled={uploading}>
               <UploadCloud size={16} />
               {uploading ? "Uploading..." : updateMaterialId ? "Upload New Version" : "Upload & Queue Ingestion"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
 
-      <div className="card">
+      <Card>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--navy)" }}>
+          <h3 style={{ margin: 0, fontSize: "1.02rem", color: "var(--text)" }}>
             Course Materials & Ingestion Status
           </h3>
-          <button type="button" className="btn btn-outline btn-sm" onClick={loadMaterials} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={loadMaterials} disabled={loading}>
             <RefreshCw size={14} /> Refresh
-          </button>
+          </Button>
         </div>
 
         {materials.length === 0 ? (
-          <p style={{ color: "var(--text-subtle)", fontSize: "0.9rem" }}>
-            No materials uploaded for this course yet.
-          </p>
+          <EmptyState
+            title="No materials uploaded for this course yet"
+            description={
+              isTeacherOrAdmin
+                ? "Upload lecture notes or slides above to make them searchable by students."
+                : "Your instructor has not published course materials yet."
+            }
+          />
         ) : (
-          <div style={{ overflowX: "auto" }}>
+          <div className="table-responsive">
             <table className="table">
               <thead>
                 <tr>
@@ -301,74 +321,63 @@ export default function CourseMaterialsPanel({
                     (highlightedMaterialId && m.id === highlightedMaterialId) ||
                     (!highlightedMaterialId && highlightedTopicId && m.topicId === highlightedTopicId);
                   return (
-                  <tr
-                    key={m.id}
-                    id={`material-row-${m.id}`}
-                    style={{
-                      opacity: m.active ? 1 : 0.55,
-                      background: isHighlighted ? "var(--blue-soft)" : undefined,
-                      outline: isHighlighted ? "2px solid var(--blue)" : undefined,
-                    }}
-                  >
-                    <td>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-                        <FileText size={15} color="var(--blue)" />
-                        <span>{m.fileName}</span>
-                        {isHighlighted && (
-                          <span className="badge badge-blue">Recommended</span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: "0.76rem", color: "var(--text-subtle)" }}>
-                        {m.fileType} {m.isScanned ? "• Scanned (OCR)" : ""}
-                      </div>
-                      {m.errorReason && (
-                        <div style={{ fontSize: "0.76rem", color: "var(--red)", marginTop: 2 }}>
-                          {getFriendlyErrorMessage(m.errorReason, "material_process")}
+                    <tr
+                      key={m.id}
+                      id={`material-row-${m.id}`}
+                      style={{
+                        opacity: m.active ? 1 : 0.55,
+                        background: isHighlighted ? "var(--primary-soft)" : undefined,
+                        outline: isHighlighted ? "2px solid var(--primary)" : undefined,
+                      }}
+                    >
+                      <td>
+                        <div className="row" style={{ gap: 6, fontWeight: 600 }}>
+                          <FileText size={15} color="var(--primary)" />
+                          <span>{m.fileName}</span>
+                          {isHighlighted && <Badge tone="burgundy">Recommended</Badge>}
                         </div>
-                      )}
-                    </td>
-                    <td>{topicMap.get(m.topicId)?.title || m.topicId}</td>
-                    <td>
-                      <span className="badge badge-navy">v{m.version}</span>
-                    </td>
-                    <td>
-                      <span className={getStatusBadge(m.status)}>{m.status}</span>
-                    </td>
-                    <td>{m.chunkCount || 0}</td>
-                    <td>
-                      <span className={m.active ? "badge badge-blue" : "badge badge-amber"}>
-                        {m.active ? "Active" : "Hidden"}
-                      </span>
-                    </td>
-                    <td>
-                      {isTeacherOrAdmin ? (
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => toggleVisibility(m)}
-                        >
-                          {m.active ? <EyeOff size={13} /> : <Eye size={13} />}
-                          {m.active ? "Hide" : "Restore"}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => handleMarkRead(m)}
-                        >
-                          <CheckCircle size={13} /> Mark Studied
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                        <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)" }}>
+                          {m.fileType} {m.isScanned ? "• Scanned (OCR)" : ""}
+                        </div>
+                        {m.errorReason && (
+                          <div style={{ fontSize: "0.76rem", color: "var(--red)", marginTop: 2 }}>
+                            {getFriendlyErrorMessage(m.errorReason, "material_process")}
+                          </div>
+                        )}
+                      </td>
+                      <td>{topicMap.get(m.topicId)?.title || m.topicId}</td>
+                      <td>
+                        <Badge tone="neutral">v{m.version}</Badge>
+                      </td>
+                      <td>
+                        <Badge tone={getStatusTone(m.status)}>{m.status}</Badge>
+                      </td>
+                      <td>{m.chunkCount || 0}</td>
+                      <td>
+                        <Badge tone={m.active ? "burgundy" : "warning"}>
+                          {m.active ? "Active" : "Hidden"}
+                        </Badge>
+                      </td>
+                      <td>
+                        {isTeacherOrAdmin ? (
+                          <Button variant="outline" size="sm" onClick={() => toggleVisibility(m)}>
+                            {m.active ? <EyeOff size={13} /> : <Eye size={13} />}
+                            {m.active ? "Hide" : "Restore"}
+                          </Button>
+                        ) : (
+                          <Button variant="outline" size="sm" onClick={() => handleMarkRead(m)}>
+                            <CheckCircle size={13} /> Mark Studied
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }
-

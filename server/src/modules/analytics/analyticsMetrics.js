@@ -16,6 +16,20 @@ function clamp(min, max, val) {
   return Math.max(min, Math.min(max, val));
 }
 
+function averageScorePercent(attempts = []) {
+  if (!Array.isArray(attempts) || attempts.length === 0) return 0;
+  const total = attempts.reduce((sum, a) => sum + (Number(a.scorePercent) || 0), 0);
+  return Math.round(total / attempts.length);
+}
+
+function formatAvailableTopics(fullTopics = []) {
+  return fullTopics.map((t) => ({
+    topicId: t.id,
+    title: t.title,
+    unitTitle: t.unitTitle,
+  }));
+}
+
 async function mapWithConcurrency(items, concurrency, mapper) {
   const list = Array.isArray(items) ? items : [];
   if (list.length === 0) return [];
@@ -300,6 +314,8 @@ module.exports = {
   MS_PER_DAY,
   ALLOWED_ACTIVITY_TYPES,
   clamp,
+  averageScorePercent,
+  formatAvailableTopics,
   mapWithConcurrency,
   parseFilterDate,
   parseAnalyticsFilters,

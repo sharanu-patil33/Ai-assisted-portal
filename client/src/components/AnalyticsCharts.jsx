@@ -26,7 +26,7 @@ export function LineTrendChart({
   height = 210,
   maxY = 100,
   suffix = "%",
-  strokeColor = "#2563eb",
+  strokeColor = "#762F3D",
   loading = false,
   error = "",
   emptyText = "No trend data available yet.",
@@ -96,7 +96,7 @@ export function LineTrendChart({
                         x2={padL + w}
                         y1={y}
                         y2={y}
-                        stroke="#e2e8f0"
+                        stroke="#E8E5E2"
                         strokeDasharray="3 3"
                       />
                       <text
@@ -104,7 +104,7 @@ export function LineTrendChart({
                         y={y + 4}
                         textAnchor="end"
                         fontSize="11"
-                        fill="#64748b"
+                        fill="#737373"
                       >
                         {tick}
                         {suffix}
@@ -152,7 +152,7 @@ export function LineTrendChart({
                           y={height - 10}
                           textAnchor="middle"
                           fontSize="10.5"
-                          fill="#475569"
+                          fill="#525252"
                         >
                           {String(c.item[labelKey] || "").slice(0, 12)}
                         </text>
@@ -229,7 +229,7 @@ export function VerticalBarChart({
                         x2={padL + w}
                         y1={y}
                         y2={y}
-                        stroke="#e2e8f0"
+                        stroke="#E8E5E2"
                         strokeDasharray="3 3"
                       />
                       <text
@@ -237,7 +237,7 @@ export function VerticalBarChart({
                         y={y + 4}
                         textAnchor="end"
                         fontSize="11"
-                        fill="#64748b"
+                        fill="#737373"
                       >
                         {labelVal}
                         {suffix}
@@ -250,7 +250,7 @@ export function VerticalBarChart({
                   const barH = Math.max(val > 0 ? 4 : 0, (val / computedMax) * h);
                   const x = padL + idx * step + (step - barW) / 2;
                   const y = padT + h - barH;
-                  const color = it.color || "#2563eb";
+                  const color = it.color || "#762F3D";
                   return (
                     <g
                       key={it.key || idx}
@@ -273,7 +273,7 @@ export function VerticalBarChart({
                         textAnchor="middle"
                         fontSize="11"
                         fontWeight="600"
-                        fill="#0f172a"
+                        fill="#292929"
                       >
                         {val}
                         {suffix}
@@ -283,7 +283,7 @@ export function VerticalBarChart({
                         y={height - 12}
                         textAnchor="middle"
                         fontSize="10.5"
-                        fill="#475569"
+                        fill="#525252"
                       >
                         {String(it.shortLabel || it.label || "").slice(0, 14)}
                       </text>
@@ -338,7 +338,7 @@ export function DoughnutChart({
             cy="74"
             r={radius}
             fill="none"
-            stroke="#eef2f6"
+            stroke="#F3F1EE"
             strokeWidth="18"
           />
           {valid.map((seg, idx) => {
@@ -354,7 +354,7 @@ export function DoughnutChart({
                 cy="74"
                 r={radius}
                 fill="none"
-                stroke={seg.color || "#2563eb"}
+                stroke={seg.color || "#762F3D"}
                 strokeWidth={hoveredIdx === idx ? 21 : 18}
                 strokeDasharray={`${dash} ${circumference}`}
                 strokeDashoffset={offset}
@@ -371,7 +371,7 @@ export function DoughnutChart({
             textAnchor="middle"
             fontSize="20"
             fontWeight="700"
-            fill="#0f172a"
+            fill="#292929"
           >
             {centerValue}
           </text>
@@ -380,7 +380,7 @@ export function DoughnutChart({
             y="89"
             textAnchor="middle"
             fontSize="11"
-            fill="#64748b"
+            fill="#737373"
           >
             {centerLabel}
           </text>
@@ -396,7 +396,7 @@ export function DoughnutChart({
             >
               <span
                 className="legend-dot"
-                style={{ backgroundColor: seg.color || "#2563eb" }}
+                style={{ backgroundColor: seg.color || "#762F3D" }}
               />
               <span style={{ flex: 1, fontSize: "0.85rem" }}>{seg.label}</span>
               <strong>{seg.value}</strong>
@@ -409,10 +409,10 @@ export function DoughnutChart({
 }
 
 const ACTIVITY_SERIES_KEYS = [
-  { key: "MATERIAL_READ", label: "Material Read", color: "#2563eb" },
-  { key: "AI_DOUBT", label: "AI Doubt", color: "#b45309" },
-  { key: "AI_FOLLOW_UP", label: "Follow-up", color: "#0ea5e9" },
-  { key: "QUIZ_ATTEMPT", label: "Quiz Attempt", color: "#15803d" },
+  { key: "MATERIAL_READ", label: "Material Read", color: "#762F3D" },
+  { key: "AI_DOUBT", label: "AI Doubt", color: "#B45309" },
+  { key: "AI_FOLLOW_UP", label: "Follow-up", color: "#525252" },
+  { key: "QUIZ_ATTEMPT", label: "Quiz Attempt", color: "#15803D" },
 ];
 
 export function ActivitySeriesChart({
@@ -470,7 +470,7 @@ export function ActivitySeriesChart({
                         x2={padL + w}
                         y1={y}
                         y2={y}
-                        stroke="#e2e8f0"
+                        stroke="#E8E5E2"
                         strokeDasharray="3 3"
                       />
                       <text
@@ -478,7 +478,7 @@ export function ActivitySeriesChart({
                         y={y + 4}
                         textAnchor="end"
                         fontSize="10.5"
-                        fill="#64748b"
+                        fill="#737373"
                       >
                         {Math.round(maxTotal * frac)}
                       </text>
@@ -520,7 +520,7 @@ export function ActivitySeriesChart({
                           y={height - 10}
                           textAnchor="middle"
                           fontSize="10"
-                          fill="#475569"
+                          fill="#525252"
                         >
                           {String(bucket.label || bucket.date || "").slice(0, 8)}
                         </text>

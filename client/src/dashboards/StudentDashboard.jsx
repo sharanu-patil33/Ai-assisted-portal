@@ -1,14 +1,14 @@
 // client/src/dashboards/StudentDashboard.jsx
-// FR-18 to FR-21: Topic mastery (weak/moderate/strong), progress bar, score trend,
-// and personalized study recommendations linked to material & practice quiz.
-
+// FR-18 to FR-21: Welcome & Continue Learning, Topic Mastery, Quiz Analytics & Recommendations
 import React, { useEffect, useRef, useState } from "react";
 import { analyticsApi, recommendationsApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
+import { ErrorState, LoadingState } from "../components/ui";
 import StudentAnalyticsSection from "./StudentAnalyticsSection";
 import StudentMasteryAndRecommendations from "./StudentMasteryAndRecommendations";
 
 export default function StudentDashboard({
+  user,
   course,
   refreshKey,
   onNavigateTab,
@@ -88,14 +88,17 @@ export default function StudentDashboard({
     setAppliedFilters({});
   }
 
-  if (error) return <div className="alert alert-error">{error}</div>;
-  if (loading || !dashboard) return <div className="card">Loading student analytics...</div>;
+  if (error) return <ErrorState message={error} />;
+  if (loading || !dashboard) return <LoadingState label="Loading your learning progress..." />;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <StudentAnalyticsSection
+        user={user}
+        courseId={course.id}
         dashboard={dashboard}
         overview={overview}
+        topRecommendation={recommendations[0] || null}
         filterTopicId={filterTopicId}
         filterFromDate={filterFromDate}
         filterToDate={filterToDate}
@@ -104,6 +107,8 @@ export default function StudentDashboard({
         onChangeToDate={setFilterToDate}
         onApplyFilters={handleApplyFilters}
         onResetFilters={handleResetFilters}
+        onNavigateTarget={onNavigateTarget}
+        onStartRecommendedQuiz={onStartRecommendedQuiz}
       />
       <StudentMasteryAndRecommendations
         courseId={course.id}

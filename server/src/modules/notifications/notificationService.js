@@ -1,6 +1,7 @@
 // server/src/modules/notifications/notificationService.js
 // Layer 3: Reminder and Alert domain service (FR-20, FR-23, SG-12)
 
+const crypto = require("crypto");
 const { NotFoundError } = require("../../models/domainErrors");
 
 const DEFAULT_REMINDER_COOLDOWN_HOURS =
@@ -57,7 +58,7 @@ async function markAllAsRead(user, repos) {
   return { updatedCount };
 }
 
-async function createNotification(
+function buildNotificationPayload(
   {
     userId,
     courseId,
@@ -68,13 +69,12 @@ async function createNotification(
     dedupKey = null,
     actionTarget = null,
     cooldownUntil = null,
+    createdAt = new Date().toISOString(),
   },
   repos
 ) {
-  const payload = {
-    ...(repos.driver === "mongo"
-      ? {}
-      : { id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}` }),
+  return {
+    ...(repos.driver === "mongo" ? {} : { id: `notif-${crypto.randomUUID()}` }),
     userId,
     courseId,
     ...(topicId ? { topicId: String(topicId) } : {}),
@@ -85,10 +85,13 @@ async function createNotification(
     ...(dedupKey ? { dedupKey: String(dedupKey) } : {}),
     ...(actionTarget ? { actionTarget } : {}),
     ...(cooldownUntil ? { cooldownUntil } : {}),
-    createdAt: new Date().toISOString(),
+    createdAt,
   };
+}
 
-  if (dedupKey && typeof repos.notifications.createIdempotent === "function") {
+async function createNotification(input, repos) {
+  const payload = buildNotificationPayload(input, repos);
+  if (input.dedupKey && typeof repos.notifications.createIdempotent === "function") {
     const res = await repos.notifications.createIdempotent(payload);
     return res.notification;
   }
@@ -154,24 +157,23 @@ async function createRevisionReminder(
     suggestedPrompt: `Explain key concepts of ${displayTopic} with a simple example.`,
   };
 
-  const payload = {
-    ...(repos.driver === "mongo"
-      ? {}
-      : { id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}` }),
-    userId: studentId,
-    courseId,
-    topicId: String(topicId),
-    type: "REVISION_REMINDER",
-    title: `Revision Reminder: ${displayTopic}${labelCourse}`,
-    message:
-      reason ||
-      `Your mastery in ${displayTopic} is ${masteryScore}%. Review the topic material or take a ${recommendedDifficulty} practice quiz.`,
-    read: false,
-    dedupKey,
-    actionTarget,
-    cooldownUntil,
-    createdAt: new Date(nowMs).toISOString(),
-  };
+  const payload = buildNotificationPayload(
+    {
+      userId: studentId,
+      courseId,
+      topicId,
+      type: "REVISION_REMINDER",
+      title: `Revision Reminder: ${displayTopic}${labelCourse}`,
+      message:
+        reason ||
+        `Your mastery in ${displayTopic} is ${masteryScore}%. Review the topic material or take a ${recommendedDifficulty} practice quiz.`,
+      dedupKey,
+      actionTarget,
+      cooldownUntil,
+      createdAt: new Date(nowMs).toISOString(),
+    },
+    repos
+  );
 
   if (typeof repos.notifications.createIdempotent === "function") {
     return repos.notifications.createIdempotent(payload);

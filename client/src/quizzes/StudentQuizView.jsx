@@ -6,10 +6,29 @@ import {
   RotateCcw,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
 } from "lucide-react";
 import { quizzesApi, assessmentApi, feedbackApi } from "../services/platformService";
 import { getFriendlyErrorMessage } from "../services/errorMessages";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  FormField,
+  Input,
+  ProgressBar,
+  Select,
+} from "../components/ui";
 import AttemptAnswerReviewList from "./AttemptAnswerReviewList";
+
+function formatElapsed(seconds = 0) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 export default function StudentQuizView({
   course,
@@ -23,12 +42,14 @@ export default function StudentQuizView({
   onNotice,
 }) {
   const [quizQuestions, setQuizQuestions] = useState([]);
+  const [activeQuestionIdx, setActiveQuestionIdx] = useState(0);
   const [quizDifficulty, setQuizDifficulty] = useState("");
   const [adaptiveReason, setAdaptiveReason] = useState("");
   const [quizMeta, setQuizMeta] = useState(null);
   const [answers, setAnswers] = useState({});
   const [retryMissedOnly, setRetryMissedOnly] = useState(false);
   const [quizStartTs, setQuizStartTs] = useState(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [attemptResult, setAttemptResult] = useState(null);
   const [pastAttempts, setPastAttempts] = useState([]);
   const [historyTopicFilter, setHistoryTopicFilter] = useState("");
@@ -57,16 +78,28 @@ export default function StudentQuizView({
       setRetryMissedOnly(Boolean(quizNavigation.retryMissedOnly));
     }
     setQuizQuestions([]);
+    setActiveQuestionIdx(0);
     setQuizMeta(null);
     setAttemptResult(null);
+    setQuizStartTs(null);
+    setElapsedSec(0);
     loadStudentAttempts();
   }, [course.id, quizNavigation?.ts]);
+
+  useEffect(() => {
+    if (quizQuestions.length === 0 || !quizStartTs) return undefined;
+    const timer = setInterval(() => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - quizStartTs) / 1000)));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [quizQuestions.length, quizStartTs]);
 
   async function handleStartQuiz() {
     onError("");
     onNotice("");
     setAttemptResult(null);
     setAnswers({});
+    setActiveQuestionIdx(0);
     try {
       const res = await quizzesApi.buildQuiz(course.id, {
         topicId: selectedTopicId || null,
@@ -78,6 +111,7 @@ export default function StudentQuizView({
         setQuizQuestions([]);
         return;
       }
+      const now = Date.now();
       setQuizQuestions(res.questions);
       setQuizDifficulty(res.difficulty);
       setAdaptiveReason(res.adaptiveReason);
@@ -90,7 +124,8 @@ export default function StudentQuizView({
         adaptiveScore: res.adaptiveScore,
         adaptiveWindowSize: res.adaptiveWindowSize || 0,
       });
-      setQuizStartTs(Date.now());
+      setQuizStartTs(now);
+      setElapsedSec(0);
     } catch (err) {
       onError(getFriendlyErrorMessage(err, "quiz"));
     }
@@ -121,6 +156,7 @@ export default function StudentQuizView({
       });
       setAttemptResult(res.attempt);
       setQuizQuestions([]);
+      setQuizStartTs(null);
       await loadStudentAttempts();
       if (onQuizCompleted) onQuizCompleted();
     } catch (err) {
@@ -157,34 +193,47 @@ export default function StudentQuizView({
     }
   }
 
+  function jumpToQuestion(idx) {
+    setActiveQuestionIdx(idx);
+    const el = document.getElementById(`quiz-question-${idx}`);
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
+  const answeredCount = quizQuestions.filter((q) => answers[q.id] !== undefined).length;
+  const quizProgressPercent =
+    quizQuestions.length > 0 ? Math.round((answeredCount / quizQuestions.length) * 100) : 0;
+
   return (
     <>
-      <div className="card">
-        <h3 style={{ margin: "0 0 8px", fontSize: "1.02rem", color: "var(--navy)" }}>
+      <Card>
+        <h3 style={{ margin: "0 0 6px", fontSize: "1.04rem", color: "var(--text)" }}>
           Adaptive Practice Quiz — {course.code}
         </h3>
-        <p style={{ margin: "0 0 14px", fontSize: "0.85rem", color: "var(--text-subtle)" }}>
-          Difficulty adapts automatically based on your topic performance. Instant grading & source explanations included.
+        <p style={{ margin: "0 0 14px", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+          Select a topic to begin. Difficulty adjusts based on your recent performance, with instant grading and grounded explanations.
         </p>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
           <div style={{ minWidth: 260, flex: "1 1 260px" }}>
-            <label className="label">Topic</label>
-            <select
-              className="select"
-              value={selectedTopicId}
-              onChange={(e) => onSelectTopic(e.target.value)}
-            >
-              <option value="">All Course Topics</option>
-              {topics.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </select>
+            <FormField label="Practice topic" htmlFor="student-quiz-topic">
+              <Select
+                id="student-quiz-topic"
+                value={selectedTopicId}
+                onChange={(e) => onSelectTopic(e.target.value)}
+              >
+                <option value="">All Course Topics</option>
+                {topics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           </div>
 
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.85rem", paddingBottom: 8 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.85rem", paddingBottom: 9, cursor: "pointer" }}>
             <input
               type="checkbox"
               checked={retryMissedOnly}
@@ -193,29 +242,67 @@ export default function StudentQuizView({
             Retry missed questions only
           </label>
 
-          <button type="button" className="btn btn-primary" onClick={handleStartQuiz}>
+          <Button onClick={handleStartQuiz}>
             <ClipboardCheck size={15} /> Start Adaptive Quiz
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {quizQuestions.length > 0 && (
         <form className="card" onSubmit={handleSubmitQuiz}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
-            <div>
-              <span className="badge badge-blue">Difficulty: {quizDifficulty.toUpperCase()}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Badge tone="burgundy">Difficulty: {quizDifficulty.toUpperCase()}</Badge>
               {quizMeta && quizMeta.adaptiveWindowSize > 0 && quizMeta.adaptiveScore !== null && (
-                <span className="badge badge-navy" style={{ marginLeft: 6 }}>
+                <Badge tone="neutral">
                   Adaptive Window Avg: {quizMeta.adaptiveScore}% ({quizMeta.adaptiveWindowSize} attempt
                   {quizMeta.adaptiveWindowSize > 1 ? "s" : ""})
-                </span>
+                </Badge>
               )}
-              <span style={{ marginLeft: 10, fontSize: "0.82rem", color: "var(--text-subtle)" }}>
+              <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
                 {adaptiveReason}
               </span>
             </div>
-            <span className="badge badge-navy">{quizQuestions.length} Questions</span>
+
+            <div className="row" style={{ gap: 8 }}>
+              <Badge tone="neutral">
+                <Clock size={12} /> {formatElapsed(elapsedSec)}
+              </Badge>
+              <Badge tone="neutral">
+                Question {activeQuestionIdx + 1} of {quizQuestions.length}
+              </Badge>
+            </div>
           </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "var(--text-secondary)", marginBottom: 5 }}>
+              <span>{answeredCount} of {quizQuestions.length} answered</span>
+              <span>{quizProgressPercent}% complete</span>
+            </div>
+            <ProgressBar value={quizProgressPercent} />
+          </div>
+
+          <div className="row wrap" style={{ gap: 6, marginBottom: 14 }}>
+            {quizQuestions.map((q, idx) => {
+              const isCurrent = idx === activeQuestionIdx;
+              const isAnswered = answers[q.id] !== undefined;
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => jumpToQuestion(idx)}
+                  className={`btn btn-sm ${isCurrent ? "btn-primary" : isAnswered ? "btn-outline" : "btn-ghost"}`}
+                  style={{
+                    minWidth: 34,
+                    borderColor: isAnswered && !isCurrent ? "var(--primary-border)" : undefined,
+                  }}
+                >
+                  Q{idx + 1}
+                </button>
+              );
+            })}
+          </div>
+
           {quizMeta && quizMeta.fallbackApplied && (
             <div className="alert alert-warning" style={{ marginBottom: 12, fontSize: "0.82rem" }}>
               <strong>Difficulty Fallback Notice:</strong> {quizMeta.fallbackReason}{" "}
@@ -226,19 +313,27 @@ export default function StudentQuizView({
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {quizQuestions.map((q, idx) => (
-              <div key={q.id} className="card-subtle">
+              <Card
+                subtle
+                key={q.id}
+                id={`quiz-question-${idx}`}
+                style={{
+                  borderColor: idx === activeQuestionIdx ? "var(--primary)" : "var(--border)",
+                  background: "var(--surface)",
+                }}
+              >
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <div style={{ fontWeight: 600, fontSize: "0.94rem" }}>
+                  <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>
                     {idx + 1}. {q.prompt}
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => openFlagDialog(q.id)}
                     title="Flag question"
                   >
                     <Flag size={13} />
-                  </button>
+                  </Button>
                 </div>
 
                 {flaggingQuestionId === q.id && (
@@ -246,9 +341,9 @@ export default function StudentQuizView({
                     style={{
                       marginTop: 10,
                       padding: 10,
-                      borderRadius: 8,
+                      borderRadius: "var(--radius-md)",
                       border: "1px solid var(--border)",
-                      background: "#ffffff",
+                      background: "var(--bg-page)",
                       display: "flex",
                       flexDirection: "column",
                       gap: 8,
@@ -257,96 +352,115 @@ export default function StudentQuizView({
                     <label className="label" style={{ margin: 0, fontSize: "0.8rem" }}>
                       Describe the issue with this question
                     </label>
-                    <input
-                      className="input"
+                    <Input
                       value={flagReason}
                       onChange={(e) => setFlagReason(e.target.value)}
-                      placeholder="Ambiguous or incorrect option"
+                      placeholder="Explain why this question or option looks unclear"
                     />
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button
+                        size="sm"
                         disabled={submittingFlag}
                         onClick={() => handleFlagQuestion(q.id, q.prompt)}
                       >
                         {submittingFlag ? "Submitting..." : "Submit Flag"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         disabled={submittingFlag}
                         onClick={() => setFlaggingQuestionId(null)}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
                   {q.options.map((opt, optIdx) => (
                     <label
                       key={optIdx}
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 8,
-                        padding: "8px 10px",
-                        background: answers[q.id] === optIdx ? "var(--blue-soft)" : "#ffffff",
-                        border: "1px solid var(--border)",
-                        borderRadius: 7,
+                        gap: 10,
+                        padding: "9px 12px",
+                        background: answers[q.id] === optIdx ? "var(--primary-soft)" : "var(--surface)",
+                        border: `1px solid ${answers[q.id] === optIdx ? "var(--primary-border)" : "var(--border)"}`,
+                        borderRadius: "var(--radius-md)",
                         cursor: "pointer",
-                        fontSize: "0.88rem",
+                        fontSize: "0.89rem",
                       }}
                     >
                       <input
                         type="radio"
                         name={`q-${q.id}`}
                         checked={answers[q.id] === optIdx}
-                        onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                        onChange={() => {
+                          setAnswers((prev) => ({ ...prev, [q.id]: optIdx }));
+                          setActiveQuestionIdx(idx);
+                        }}
                       />
                       <span>{opt}</span>
                     </label>
                   ))}
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
 
-          <div style={{ marginTop: 16 }}>
-            <button type="submit" className="btn btn-accent" disabled={submittingQuiz}>
+          <div style={{ marginTop: 16, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <div className="row" style={{ gap: 8 }}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={activeQuestionIdx === 0}
+                onClick={() => jumpToQuestion(Math.max(0, activeQuestionIdx - 1))}
+              >
+                <ChevronLeft size={14} /> Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={activeQuestionIdx >= quizQuestions.length - 1}
+                onClick={() => jumpToQuestion(Math.min(quizQuestions.length - 1, activeQuestionIdx + 1))}
+              >
+                Next <ChevronRight size={14} />
+              </Button>
+            </div>
+
+            <Button type="submit" disabled={submittingQuiz}>
               {submittingQuiz ? "Submitting..." : "Submit & Auto-Grade Quiz"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
 
       {attemptResult && (
-        <div className="card">
+        <Card>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <h3 style={{ margin: 0, color: "var(--navy)" }}>
+            <h3 style={{ margin: 0, color: "var(--text)" }}>
               Quiz Result: {attemptResult.scorePercent}% ({attemptResult.correctCount}/{attemptResult.totalQuestions})
             </h3>
-            <button type="button" className="btn btn-outline btn-sm" onClick={handleStartQuiz}>
+            <Button variant="outline" size="sm" onClick={handleStartQuiz}>
               <RotateCcw size={14} /> Take Next Adaptive Quiz
-            </button>
+            </Button>
           </div>
 
           <div style={{ marginTop: 14 }}>
             <AttemptAnswerReviewList answers={attemptResult.answers || []} />
           </div>
-        </div>
+        </Card>
       )}
 
-      <div className="card">
+      <Card>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-          <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--navy)" }}>
+          <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--text)" }}>
             Recent Quiz History ({pastAttempts.length})
           </h3>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <select
-              className="select"
+          <div className="row wrap" style={{ gap: 8 }}>
+            <Select
               style={{ width: "auto" }}
               value={historyTopicFilter}
               onChange={(e) => {
@@ -364,9 +478,8 @@ export default function StudentQuizView({
                   {tp.title}
                 </option>
               ))}
-            </select>
-            <select
-              className="select"
+            </Select>
+            <Select
               style={{ width: "auto" }}
               value={historyDifficultyFilter}
               onChange={(e) => {
@@ -382,14 +495,15 @@ export default function StudentQuizView({
               <option value="easy">Easy</option>
               <option value="medium">Medium</option>
               <option value="hard">Hard</option>
-            </select>
+            </Select>
           </div>
         </div>
 
         {pastAttempts.length === 0 ? (
-          <p style={{ fontSize: "0.88rem", color: "var(--text-subtle)", margin: 0 }}>
-            No quiz attempts match the selected filter.
-          </p>
+          <EmptyState
+            title="No quiz attempts match the selected filter"
+            description="Start an adaptive quiz above to record your first graded attempt."
+          />
         ) : (
           <div className="table-responsive">
             <table className="table">
@@ -412,36 +526,36 @@ export default function StudentQuizView({
                         <td>{new Date(a.submittedAt).toLocaleDateString()}</td>
                         <td>{topicMap.get(a.topicId)?.title || a.topicId || "Mixed"}</td>
                         <td>
-                          <span className="badge badge-navy">{a.difficulty}</span>
+                          <Badge tone="neutral">{a.difficulty}</Badge>
                         </td>
                         <td>
-                          <span
-                            className={`badge ${
+                          <Badge
+                            tone={
                               a.scorePercent >= 75
-                                ? "badge-green"
+                                ? "success"
                                 : a.scorePercent >= 50
-                                ? "badge-amber"
-                                : "badge-red"
-                            }`}
+                                ? "warning"
+                                : "danger"
+                            }
                           >
                             {a.scorePercent}% ({a.correctCount}/{a.totalQuestions})
-                          </span>
+                          </Badge>
                         </td>
                         <td>{a.timeTakenSec}s</td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
+                          <Button
+                            variant="outline"
+                            size="sm"
                             onClick={() => setExpandedAttemptId(isExpanded ? null : a.id)}
                           >
                             {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}{" "}
                             {isExpanded ? "Hide" : "Review"}
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                       {isExpanded && (
                         <tr>
-                          <td colSpan={6} style={{ background: "var(--surface)" }}>
+                          <td colSpan={6} style={{ background: "var(--bg-page)" }}>
                             <div style={{ padding: "6px 0" }}>
                               <AttemptAnswerReviewList answers={a.answers || []} />
                             </div>
@@ -455,7 +569,7 @@ export default function StudentQuizView({
             </table>
           </div>
         )}
-      </div>
+      </Card>
     </>
   );
 }

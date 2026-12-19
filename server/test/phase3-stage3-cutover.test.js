@@ -9,7 +9,6 @@ const mongoose = require("mongoose");
 const { loadEnvFile } = require("../src/config/env");
 const { connectToMongo, disconnectFromMongo } = require("../src/config/mongoConnection");
 const {
-  ALL_MODELS,
   User,
   Course,
   Enrolment,
@@ -19,7 +18,6 @@ const {
   IngestionJob,
   Conversation,
   Message,
-  Question,
   QuizAttempt,
   Activity,
   MasteryRecord,
